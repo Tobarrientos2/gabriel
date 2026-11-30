@@ -28,12 +28,42 @@ TOOLS = {
     }
 }
 
-# Memoria simple
-memoria = []
+# Memoria simple + sesiones persistentes
+import json
+import time
+from pathlib import Path
+
+SESSIONS_FILE = Path("sesiones.json")
+sesiones = {}  # id -> {"mensajes": [], "creado": ts, "actualizado": ts}
+sesion_actual_id = "default"
+
+def cargar_sesiones():
+    global sesiones, sesion_actual_id
+    if SESSIONS_FILE.exists():
+        try:
+            data = json.loads(SESSIONS_FILE.read_text())
+            sesiones = data.get("sesiones", {})
+            sesion_actual_id = data.get("actual", "default")
+            print(f"[SESIONES CARGADAS] {len(sesiones)} sesiones, actual={sesion_actual_id}")
+        except Exception as e:
+            print(f"[SESIONES ERROR] {e}")
+            sesiones = {"default": {"mensajes": [], "creado": time.time(), "actualizado": time.time()}}
+    else:
+        sesiones = {"default": {"mensajes": [], "creado": time.time(), "actualizado": time.time()}}
+
+def guardar_sesiones():
+    try:
+        SESSIONS_FILE.write_text(json.dumps({"sesiones": sesiones, "actual": sesion_actual_id}, ensure_ascii=False, indent=2))
+    except Exception as e:
+        print(f"[GUARDAR SESIONES ERROR] {e}")
+
+cargar_sesiones()
+memoria = []  # compat vieja
 
 class TextoEntrada(BaseModel):
     texto: str
     origen: Optional[str] = "reloj"
+    sesion_id: Optional[str] = None  # si reloj manda id, usar ese; si no, usa actual
 
 @app.get("/")
 def saludar():
@@ -44,14 +74,68 @@ def listar_tools():
     """Para que Gemini u otro pueda ver tus tools"""
     return TOOLS
 
+@app.get("/sesiones")
+def listar_sesiones():
+    """Lista todas las sesiones para el menú del reloj"""
+    return {"actual": sesion_actual_id, "sesiones": {k: {"mensajes": v["mensajes"][-10:], "total": len(v["mensajes"]), "actualizado": v["actualizado"]} for k,v in sesiones.items()}}
+
+@app.post("/sesion/nueva")
+async def nueva_sesion(nombre: Optional[str] = None):
+    global sesion_actual_id
+    import uuid
+    nid = nombre or f"sesion-{int(time.time())}"
+    if nid in sesiones:
+        nid = f"{nid}-{uuid.uuid4().hex[:4]}"
+    sesiones[nid] = {"mensajes": [], "creado": time.time(), "actualizado": time.time()}
+    sesion_actual_id = nid
+    guardar_sesiones()
+    return {"ok": True, "sesion_id": nid}
+
+@app.post("/sesion/seleccionar")
+async def seleccionar_sesion(sesion_id: str = Form(...)):
+    global sesion_actual_id
+    if sesion_id not in sesiones:
+        return JSONResponse({"ok": False, "error": "no existe"}, status_code=404)
+    sesion_actual_id = sesion_id
+    guardar_sesiones()
+    return {"ok": True, "sesion_id": sesion_actual_id}
+
 @app.post("/ask")
 async def ask(entrada: TextoEntrada):
     """
-    MVP MAS SIMPLE: Reloj manda texto, cerebro responde.
-    Sin audio aún. Texto -> Tool -> Respuesta
+    MVP con memoria de sesión persistente.
+    - Acumula hasta pues ya lo hace el reloj, aquí solo responde.
+    - Si dice "otra cosa" -> nueva sesión
+    - Guarda todo en sesiones.json para sobrevivir 1 hora+ y reinicios
     """
-    texto = entrada.texto.lower()
-    print(f"[RELOJ DICE]: {texto}")
+    global sesion_actual_id
+    # Resolver sesión
+    sid = entrada.sesion_id or sesion_actual_id
+    if sid not in sesiones:
+        sesiones[sid] = {"mensajes": [], "creado": time.time(), "actualizado": time.time()}
+        sesion_actual_id = sid
+    # "otra cosa" -> nueva sesión
+    texto_raw = entrada.texto
+    texto = texto_raw.lower()
+    if "otra cosa" in texto:
+        # Crear nueva sesión y responder con confirmación
+        import uuid
+        nid = f"sesion-{int(time.time())}"
+        sesiones[nid] = {"mensajes": [], "creado": time.time(), "actualizado": time.time()}
+        sesion_actual_id = nid
+        guardar_sesiones()
+        print(f"[NUEVA SESION] otra cosa -> {nid}")
+        return {
+            "texto_entrada": texto_raw,
+            "respuesta": "Ok, nueva sesión. ¿Qué quieres ahora? Termina con pues.",
+            "tool_usada": "nueva_sesion",
+            "datos_tool": {"sesion_id": nid},
+            "sesion_id": nid
+        }
+    print(f"[RELOJ DICE][{sid}]: {texto}")
+    # Guardar user msg en memoria de sesión
+    sesiones[sid]["mensajes"].append({"rol": "user", "texto": texto_raw, "ts": time.time()})
+    sesiones[sid]["actualizado"] = time.time()
 
     # LOGICA CAVERNICOLA - detectar intención
     respuesta = ""
@@ -95,11 +179,18 @@ async def ask(entrada: TextoEntrada):
         idx = len(entrada.texto) % len(ups_variants)
         respuesta = ups_variants[idx]
 
+    # Guardar respuesta en memoria de sesión
+    sesiones[sid]["mensajes"].append({"rol": "assistant", "texto": respuesta, "tool": tool_usada, "ts": time.time()})
+    sesiones[sid]["actualizado"] = time.time()
+    guardar_sesiones()
+    # Para menú: devolver historial resumido
     return {
         "texto_entrada": entrada.texto,
         "respuesta": respuesta,
         "tool_usada": tool_usada,
-        "datos_tool": datos_tool
+        "datos_tool": datos_tool,
+        "sesion_id": sid,
+        "historial_len": len(sesiones[sid]["mensajes"])
     }
 
 @app.post("/ask-audio")
