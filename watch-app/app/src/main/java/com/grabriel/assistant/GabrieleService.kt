@@ -15,10 +15,6 @@ class GabrieleService : VoiceInteractionService() {
         super.onReady()
         // Yo listo
     }
-
-    override fun onNewSession(args: Bundle): VoiceInteractionSession {
-        return GrabrielSession(this)
-    }
 }
 
 class GrabrielSession(private val service: VoiceInteractionService) : VoiceInteractionSession(service) {
