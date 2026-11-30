@@ -189,8 +189,12 @@ async def ask(entrada: TextoEntrada):
                 )
                 if r.status_code == 200:
                     raw = r.json()["choices"][0]["message"]["content"].strip()
+                    if not raw:
+                        raw = "Ok, guardado."
                     # Guard objetivo: controla largo, baneado y ofrecer ayuda
                     respuesta = control_core.guard_respuesta(entrada.texto, raw, False)
+                    if not respuesta:
+                        respuesta = "Ok, guardado."
                     print(f"[GROQ OK] raw:{raw[:60]} -> guard:{respuesta[:60]}")
                 else:
                     print(f"[GROQ FAIL] {r.status_code} {r.text[:200]}")
