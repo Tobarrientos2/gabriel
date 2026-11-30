@@ -8,7 +8,8 @@ import android.speech.tts.TextToSpeech
 import android.widget.TextView
 import android.content.Intent
 import java.util.Locale
-import kotlinx.coroutines.*
+import android.os.Handler
+import android.os.Looper
 
 /**
  * CAVERNICOLA: Pantalla cuando despierta.
@@ -20,7 +21,7 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
     private var textoVista: TextView? = null
-    private val backendUrl = "http://192.168.1.100:8000/ask" // CAMBIAR A TU IP
+    private val backendUrl = "https://gabriel-production.up.railway.app/ask"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,8 +63,7 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun mandarACerebro(texto: String) {
-        // MVP: llamada HTTP simple sin librerías
-        CoroutineScope(Dispatchers.IO).launch {
+        Thread {
             try {
                 val url = java.net.URL(backendUrl)
                 val conn = url.openConnection() as java.net.HttpURLConnection
@@ -73,20 +73,19 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
                 val body = """{"texto":"$texto"}"""
                 conn.outputStream.write(body.toByteArray())
                 val res = conn.inputStream.bufferedReader().readText()
-                // Parse simple: buscar "respuesta"
                 val respuesta = Regex("\"respuesta\"\\s*:\\s*\"([^\"]+)\"").find(res)?.groupValues?.get(1) ?: "Listo"
-                withContext(Dispatchers.Main) {
+                Handler(Looper.getMainLooper()).post {
                     textoVista?.text = "Tu: $texto\nYo: $respuesta"
                     tts?.speak(respuesta, TextToSpeech.QUEUE_FLUSH, null, null)
                     finishDelayed(3000)
                 }
             } catch(e: Exception) {
-                withContext(Dispatchers.Main) {
-                    textoVista?.text = "Error cerebro: ${e.message}\nRevisa IP: $backendUrl"
+                Handler(Looper.getMainLooper()).post {
+                    textoVista?.text = "Error cerebro: ${e.message}\nRevisa: $backendUrl"
                     finishDelayed(3000)
                 }
             }
-        }
+        }.start()
     }
 
     private fun finishDelayed(ms: Long = 2000) {

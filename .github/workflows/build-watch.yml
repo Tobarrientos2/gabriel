@@ -9,12 +9,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
-      - name: Build APK
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Generate Gradle Wrapper
         working-directory: watch-app
         run: |
-          chmod +x gradlew || true
-          gradle assembleDebug || ./gradlew assembleDebug
+          gradle wrapper --gradle-version 8.4 || true
+          chmod +x gradlew
+      - name: Build Debug APK
+        working-directory: watch-app
+        run: ./gradlew :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: grabriel-watch-apk
