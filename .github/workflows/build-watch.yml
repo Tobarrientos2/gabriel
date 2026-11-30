@@ -9,13 +9,23 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Accept licenses
+        run: yes | sdkmanager --licenses || true
+      - name: Diagnostic
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls -R watch-app | head -n 100
+          cat watch-app/settings.gradle.kts
+          cat watch-app/app/build.gradle.kts
       - name: Setup Gradle
         uses: gradle/gradle-build-action@v2
         with:
           gradle-version: 8.4
       - name: Build Debug APK
         working-directory: watch-app
-        run: gradle :app:assembleDebug --stacktrace
+        run: gradle :app:assembleDebug --stacktrace --info | tail -n 200
       - uses: actions/upload-artifact@v4
         with:
           name: grabriel-watch-apk
