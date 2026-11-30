@@ -10,17 +10,16 @@ import android.os.Looper
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.util.Log
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.Locale
+import org.json.JSONObject
 
 /**
- * CAVERNICOLA: Pantalla cuando despierta.
- * 1. Escuchar orden después de "ey gabriel"
- * 2. Mandar a cerebro
- * 3. Hablar respuesta
- * Ahora con gradiente bonito "Hola Tomás"
+ * CAVERNICOLA: Pantalla cuando despierta con botón.
+ * FIX botón: SpeechRecognizer robusto + limpia "ey gabriel" + muestra error real
  */
 class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
 
@@ -28,7 +27,9 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
     private var textoTitulo: TextView? = null
     private var textoEstado: TextView? = null
     private var punto: TextView? = null
+    private var recognizer: SpeechRecognizer? = null
     private val backendUrl = "https://gabriel-production-70c43aa7.up.railway.app/ask"
+    private val TAG = "GrabrielSession"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,7 +68,7 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         textoEstado = TextView(this).apply {
-            text = "Yo escuchar... di tu orden"
+            text = "Tocaste Hablar\nYo escuchar..."
             textSize = 13f
             setTextColor(Color.parseColor("#D8D8F0"))
             gravity = Gravity.CENTER
@@ -86,83 +87,154 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
         setContentView(root)
 
         tts = TextToSpeech(this, this)
-
-        // Esperar 300ms y empezar a grabar orden
-        textoEstado?.postDelayed({ escucharOrden() }, 300)
+        textoEstado?.postDelayed({ escucharOrden() }, 400)
     }
 
     private fun escucharOrden() {
-        textoEstado?.text = "Escuchando..."
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Log.e(TAG, "SpeechRecognizer no disponible en este reloj")
+            textoTitulo?.text = "Error"
+            textoEstado?.text = "Voz no disponible en reloj.\nPrueba con Google instalado."
+            punto?.text = "✕"
+            punto?.setTextColor(Color.parseColor("#FF6B6B"))
+            finishDelayed(4000)
+            return
+        }
+
+        textoEstado?.text = "Escuchando...\nDi: prende luz cocina"
         punto?.setTextColor(Color.parseColor("#00FFB8"))
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-        recognizer.setRecognitionListener(object : android.speech.RecognitionListener {
+        punto?.text = "●"
+
+        recognizer?.destroy()
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        recognizer?.setRecognitionListener(object : android.speech.RecognitionListener {
+            override fun onReadyForSpeech(p: Bundle?) {
+                Log.d(TAG, "onReadyForSpeech")
+                textoEstado?.text = "Escuchando..."
+            }
+            override fun onBeginningOfSpeech() {
+                Log.d(TAG, "onBeginningOfSpeech")
+                textoEstado?.text = "Escuchando..."
+                punto?.setTextColor(Color.parseColor("#00FFB8"))
+            }
             override fun onResults(results: Bundle?) {
                 val texto = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                Log.d(TAG, "onResults: $texto")
+                if (texto.isBlank()) {
+                    textoTitulo?.text = "No entendí"
+                    textoEstado?.text = "Vacío. Intenta de nuevo."
+                    finishDelayed()
+                    return
+                }
+                // Limpiar "ey gabriel" si lo dijo con botón
+                val limpio = texto.replace(Regex("^(ey|hey|oye|ei)\\s+gabriel[\\s,]*", RegexOption.IGNORE_CASE), "").trim().ifEmpty { texto }
                 textoTitulo?.text = "Tú dijiste"
-                textoEstado?.text = "\"$texto\"\nYo pensando..."
+                textoEstado?.text = "\"$texto\"\n→ \"$limpio\"\nYo pensando..."
                 punto?.text = "◐"
-                mandarACerebro(texto)
+                mandarACerebro(limpio, texto)
             }
             override fun onError(error: Int) {
-                textoTitulo?.text = "Hola Tomás"
-                textoEstado?.text = "No escuchar. Intenta de nuevo."
+                val msg = when(error) {
+                    SpeechRecognizer.ERROR_AUDIO -> "ERROR_AUDIO (1)"
+                    SpeechRecognizer.ERROR_CLIENT -> "ERROR_CLIENT (5)"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "SIN PERMISO MIC (9)"
+                    SpeechRecognizer.ERROR_NETWORK -> "ERROR_NETWORK (2)"
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "TIMEOUT RED (1)"
+                    SpeechRecognizer.ERROR_NO_MATCH -> "NO_MATCH (7) - no entendió"
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "BUSY (8)"
+                    SpeechRecognizer.ERROR_SERVER -> "SERVER (4)"
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "TIMEOUT VOZ (6) - habla más rápido"
+                    else -> "ERROR $error"
+                }
+                Log.e(TAG, "onError: $msg")
+                textoTitulo?.text = "No escuchar"
+                textoEstado?.text = "$msg\nIntenta de nuevo.\nHabla: prende luz cocina"
                 punto?.text = "●"
                 punto?.setTextColor(Color.parseColor("#FF6B6B"))
-                finishDelayed()
+                finishDelayed(3500)
             }
-            override fun onReadyForSpeech(p: Bundle?) {}
-            override fun onBeginningOfSpeech() { textoEstado?.text = "Escuchando..." }
             override fun onRmsChanged(v: Float) {}
             override fun onBufferReceived(b: ByteArray?) {}
-            override fun onEndOfSpeech() { textoEstado?.text = "Procesando..." }
+            override fun onEndOfSpeech() {
+                Log.d(TAG, "onEndOfSpeech")
+                textoEstado?.text = "Procesando..."
+            }
             override fun onEvent(t: Int, p: Bundle?) {}
             override fun onPartialResults(p: Bundle?) {}
         })
+
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CL")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "es-CL")
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Di tu orden")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // Fallback si es-CL no instalado, el sistema usa es
         }
-        recognizer.startListening(intent)
+        try {
+            recognizer?.startListening(intent)
+        } catch(e: Exception) {
+            Log.e(TAG, "startListening crash", e)
+            textoEstado?.text = "Crash mic: ${e.message}"
+            finishDelayed(3000)
+        }
     }
 
-    private fun mandarACerebro(texto: String) {
+    private fun mandarACerebro(textoLimpio: String, textoOriginal: String) {
         Thread {
             try {
                 val url = java.net.URL(backendUrl)
                 val conn = url.openConnection() as java.net.HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.setRequestProperty("Content-Type", "application/json")
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
                 conn.doOutput = true
-                val body = """{"texto":"$texto"}"""
-                conn.outputStream.write(body.toByteArray())
-                val res = conn.inputStream.bufferedReader().readText()
-                val respuesta = Regex("\"respuesta\"\\s*:\\s*\"([^\"]+)\"").find(res)?.groupValues?.get(1) ?: "Listo"
+                // Usar JSONObject para escapar bien comillas
+                val json = JSONObject().apply { put("texto", textoLimpio) }.toString()
+                conn.outputStream.write(json.toByteArray(Charsets.UTF_8))
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val res = stream.bufferedReader().readText()
+                Log.d(TAG, "backend $code: $res")
+                val respuesta = try {
+                    JSONObject(res).optString("respuesta", "Listo")
+                } catch(_: Exception) {
+                    Regex("\"respuesta\"\\s*:\\s*\"([^\"]+)\"").find(res)?.groupValues?.get(1) ?: "Listo: $res".take(80)
+                }
                 Handler(Looper.getMainLooper()).post {
                     textoTitulo?.text = "Grabriel"
                     textoEstado?.text = respuesta
                     punto?.text = "✓"
                     punto?.setTextColor(Color.parseColor("#00FFB8"))
-                    tts?.speak(respuesta, TextToSpeech.QUEUE_FLUSH, null, null)
-                    finishDelayed(3500)
+                    try { tts?.speak(respuesta, TextToSpeech.QUEUE_FLUSH, null, "grabriel") } catch(_: Exception) {}
+                    finishDelayed(4000)
                 }
             } catch(e: Exception) {
+                Log.e(TAG, "backend error", e)
                 Handler(Looper.getMainLooper()).post {
                     textoTitulo?.text = "Error"
-                    textoEstado?.text = "Error cerebro: ${e.message}"
+                    textoEstado?.text = "Error cerebro: ${e.message}\n$url"
                     punto?.setTextColor(Color.parseColor("#FF6B6B"))
-                    finishDelayed(3000)
+                    finishDelayed(3500)
                 }
             }
         }.start()
     }
 
-    private fun finishDelayed(ms: Long = 2000) {
-        textoEstado?.postDelayed({ finish() }, ms)
+    private fun finishDelayed(ms: Long = 3000) {
+        textoEstado?.postDelayed({ try { finish() } catch(_: Exception) {} }, ms)
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) tts?.language = Locale("es", "CL")
+        if (status == TextToSpeech.SUCCESS) {
+            try { tts?.language = Locale("es", "CL") } catch(_: Exception) { tts?.language = Locale("es") }
+        }
     }
-    override fun onDestroy() { tts?.shutdown(); super.onDestroy() }
+    override fun onDestroy() {
+        try { recognizer?.destroy() } catch(_: Exception) {}
+        tts?.shutdown()
+        super.onDestroy()
+    }
 }
