@@ -43,6 +43,7 @@
         </service>
 
         <service android:name=".HotwordService"
+            android:exported="true"
             android:foregroundServiceType="microphone" />
 
         <activity

@@ -10,6 +10,9 @@ import android.widget.TextView
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Arrancar oreja ey gabriel al abrir la app
+        try { startForegroundService(Intent(this, HotwordService::class.java)) } catch (_: Exception) {}
+        try { startService(Intent(this, HotwordService::class.java)) } catch (_: Exception) {}
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 20, 20, 20)
