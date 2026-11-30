@@ -8,6 +8,7 @@ from pydantic import BaseModel
 import os
 import requests
 from typing import Optional
+import control as control_core
 
 app = FastAPI(title="Grabriel Cerebro MVP")
 
@@ -150,14 +151,15 @@ async def ask(entrada: TextoEntrada):
         if "pieza" in texto: lugar = "pieza"
         tool_usada = "prender_luz"
         datos_tool = {"lugar": lugar, "estado": estado}
-        respuesta = f"Listo. Luz de {lugar} {estado}."
+        raw = f"Listo. Luz de {lugar} {estado}."
+        respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
         # AQUI TU CONECTAS TU TOOL REAL
-        # ej: requests.post("https://tu-casa.com/api/luz", json=datos_tool)
 
     elif "agenda" in texto or "recordar" in texto or "reunión" in texto:
         tool_usada = "agendar"
         datos_tool = {"texto": entrada.texto, "cuando": "ahora"}
-        respuesta = f"Agendado: {entrada.texto}"
+        raw = f"Agendado: {entrada.texto}"
+        respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
         memoria.append(datos_tool)
 
     elif "clima" in texto or "tiempo" in texto:
@@ -169,38 +171,34 @@ async def ask(entrada: TextoEntrada):
         respuesta = "Hola. Yo escuchar. Dime qué hacer."
 
     else:
-        # No hay tool: intentar Groq IA real con memoria, fallback a ups mock
+        # No hay tool: Groq IA real con guard objetivo (viaducto)
         groq_key = os.environ.get("GROQ_API_KEY", "")
         if groq_key:
             try:
-                # Construir historial para Groq (últimos 10 msgs de la sesión)
                 historial = sesiones[sid]["mensajes"][-10:]
-                mensajes_groq = [{"role": "system", "content": "Eres Grabriel, asistente del reloj Galaxy Watch Ultra 2 de Tomás. Respondes corto, útil, en español chileno simple, como caveman pero inteligente. Usas memoria de la sesión. Si no sabes, di ups breve y pide que repita terminando con pues. No digas 'yo entender'."}]
+                # System corto para viaducto: el guard hace el control, no el prompt
+                mensajes_groq = [{"role": "system", "content": "Eres Grabriel, reloj de Tomás. Máx 22 palabras. Español chileno simple."}]
                 for m in historial:
                     rol = "assistant" if m["rol"] == "assistant" else "user"
                     mensajes_groq.append({"role": rol, "content": m["texto"]})
-                # Asegurar último user es el actual (ya está en historial)
                 r = requests.post(
                     "https://api.groq.com/openai/v1/chat/completions",
                     headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
-                    json={"model": "openai/gpt-oss-20b", "messages": mensajes_groq, "temperature": 0.7, "max_tokens": 200},
+                    json={"model": "openai/gpt-oss-20b", "messages": mensajes_groq, "temperature": 0.7, "max_tokens": 80},
                     timeout=8
                 )
                 if r.status_code == 200:
-                    respuesta = r.json()["choices"][0]["message"]["content"].strip()
-                    print(f"[GROQ OK] {respuesta[:80]}")
+                    raw = r.json()["choices"][0]["message"]["content"].strip()
+                    # Guard objetivo: controla largo, baneado y ofrecer ayuda
+                    respuesta = control_core.guard_respuesta(entrada.texto, raw, False)
+                    print(f"[GROQ OK] raw:{raw[:60]} -> guard:{respuesta[:60]}")
                 else:
                     print(f"[GROQ FAIL] {r.status_code} {r.text[:200]}")
                     raise Exception(f"Groq {r.status_code}")
             except Exception as e:
                 print(f"[GROQ ERROR] {e}, fallback ups")
-                ups_variants = [
-                    f"Ups, no pille bien eso de '{entrada.texto}'. ¿Me lo dices de nuevo y terminas con pues?",
-                    "Ups, no tengo tool para eso. ¿Cómo lo digo? Termina con pues cuando sea todo.",
-                    f"Ups, no caché '{entrada.texto}'. Repítemelo y cierra con pues."
-                ]
-                idx = len(entrada.texto) % len(ups_variants)
-                respuesta = ups_variants[idx]
+                raw = f"Ups, no pille eso. ¿Me lo dices de nuevo y terminas con pues?"
+                respuesta = control_core.guard_respuesta(entrada.texto, raw, False)
         else:
             ups_variants = [
                 f"Ups, no pille bien eso de '{entrada.texto}'. ¿Me lo dices de nuevo y terminas con pues?",
