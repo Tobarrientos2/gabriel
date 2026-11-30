@@ -14,6 +14,7 @@
         <!-- 1. YO SER ASISTENTE POR DEFECTO -->
         <service
             android:name=".GabrieleService"
+            android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION">
             <intent-filter>
                 <action android:name="android.service.voice.VoiceInteractionService" />
