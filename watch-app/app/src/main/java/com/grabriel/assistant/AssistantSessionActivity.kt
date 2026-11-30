@@ -32,9 +32,16 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
     private val TAG = "GrabrielSession"
     private val bufferAcumulado = StringBuilder()
     private var sesionId: String? = null
+    // Variables comandos especiales - un solo lugar
+    private val COMANDO_OTRA_COSA = "otra cosa"
+    private val COMANDO_PUES = "pues"
+    private val COMANDO_PUES_ACCENT = "pués"
+    private fun esComandoOtraCosa(texto: String): Boolean {
+        return texto.trim().lowercase().contains(COMANDO_OTRA_COSA)
+    }
     private fun esCierrePues(texto: String): Boolean {
         val t = texto.trim().lowercase()
-        return t == "pues" || t == "pués" || t.endsWith(" pues") || t.endsWith(" pués")
+        return t == COMANDO_PUES || t == COMANDO_PUES_ACCENT || t.endsWith(" $COMANDO_PUES") || t.endsWith(" $COMANDO_PUES_ACCENT")
     }
     private fun quitarPuesFinal(texto: String): String {
         return texto.trim().replace(Regex("\\s+pu[eé]s\\s*$", RegexOption.IGNORE_CASE), "").trim()
@@ -130,87 +137,99 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
             override fun onResults(results: Bundle?) {
                 val texto = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
                 Log.d(TAG, "onResults: $texto")
-                if (texto.isBlank()) {
-                    textoTitulo?.text = "Escuchando..."
-                    textoEstado?.text = if (bufferAcumulado.isNotEmpty()) "Acumulado: $bufferAcumulado\nDi más o termina con pues" else "Vacío. Di algo y termina con pues."
-                    Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 1000)
+                // Comando especial "otra cosa" sin necesitar pues -> nueva sesión al tiro
+                if (esComandoOtraCosa(texto)) {
+                    Log.d(TAG, "Comando otra cosa detectado")
+                    bufferAcumulado.clear()
+                    textoTitulo?.text = "Nueva charla"
+                    textoEstado?.text = "Ok, otra cosa..."
+                    punto?.text = "○"
+                    // Mandar "otra cosa" al backend para que cree nueva sesión, sin esperar pues
+                    mandarACerebro(COMANDO_OTRA_COSA, texto)
                     return
                 }
-                // Si es solo "pues" y hay acumulado, cerrar acumulado; si no hay acumulado y es solo pues, cerrar sesión
+                if (texto.isBlank()) {
+                    // Sin error rojo, solo seguir escuchando fluido
+                    if (bufferAcumulado.isNotEmpty()) {
+                        textoTitulo?.text = bufferAcumulado.toString()
+                        textoEstado?.text = "..."
+                        punto?.text = "..."
+                    } else {
+                        textoTitulo?.text = "Escuchando..."
+                        textoEstado?.text = "..."
+                        punto?.text = "..."
+                    }
+                    Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 700)
+                    return
+                }
+                // "pues" solo con o sin acumulado -> cerrar o enviar acumulado
                 if (esCierrePues(texto) && bufferAcumulado.isEmpty()) {
-                    // Caso: dijo solo "pues" sin nada antes -> cerrar
                     val limpioSolo = quitarPuesFinal(texto).ifEmpty { texto }
-                    if (limpioSolo.trim().lowercase() == "pues" || limpioSolo.isEmpty()) {
+                    if (limpioSolo.trim().lowercase() == COMANDO_PUES || limpioSolo.isEmpty()) {
                         textoTitulo?.text = "Chao"
-                        textoEstado?.text = "Pues recibido. Cerrando."
+                        textoEstado?.text = "…"
                         punto?.text = "○"
                         try { tts?.speak("Chao", TextToSpeech.QUEUE_FLUSH, null, "grabriel") } catch(_: Exception) {}
-                        finishDelayed(1200)
+                        finishDelayed(900)
                         return
                     }
                 }
                 // Limpiar "ey gabriel" si lo dijo
                 var limpio = texto.replace(Regex("^(ey|hey|oye|ei)\\s+gabriel[\\s,]*", RegexOption.IGNORE_CASE), "").trim().ifEmpty { texto }
 
-                // Si termina en pues -> es cierre de la suma acumulada
+                // Si termina en pues -> cierre fluido
                 if (esCierrePues(limpio) || esCierrePues(texto)) {
                     val sinPues = quitarPuesFinal(limpio)
                     if (sinPues.isNotBlank()) {
-                        if (bufferAcumulado.isNotEmpty()) bufferAcumulado.append(" ")
+                        if (bufferAcumulado.isNotEmpty()) bufferAcumulado.append(", ")
                         bufferAcumulado.append(sinPues)
                     }
                     val total = bufferAcumulado.toString().trim()
                     if (total.isEmpty()) {
                         textoTitulo?.text = "Chao"
-                        textoEstado?.text = "Pues recibido. Cerrando."
+                        textoEstado?.text = "…"
                         punto?.text = "○"
                         try { tts?.speak("Chao", TextToSpeech.QUEUE_FLUSH, null, "grabriel") } catch(_: Exception) {}
                         bufferAcumulado.clear()
-                        finishDelayed(1200)
+                        finishDelayed(900)
                         return
                     }
                     Log.d(TAG, "Acumulado completo pues: $total")
                     textoTitulo?.text = "Enviando"
-                    textoEstado?.text = "\"$total\"\nYo pensando..."
-                    punto?.text = "◐"
+                    textoEstado?.text = total
+                    punto?.text = "…"
                     val paraEnviar = total
                     bufferAcumulado.clear()
                     mandarACerebro(paraEnviar, texto)
                     return
                 }
 
-                // No termina en pues -> acumular y seguir escuchando sin llamar backend
+                // No termina en pues -> acumular fluido sin error, solo frase + ...
                 if (limpio.isNotBlank()) {
-                    if (bufferAcumulado.isNotEmpty()) bufferAcumulado.append(" ")
+                    if (bufferAcumulado.isNotEmpty()) bufferAcumulado.append(", ")
                     bufferAcumulado.append(limpio)
                 }
-                textoTitulo?.text = "Acumulando"
-                textoEstado?.text = "\"$bufferAcumulado\"\nDi más o termina con pues"
-                punto?.text = "●"
+                textoTitulo?.text = bufferAcumulado.toString()
+                textoEstado?.text = "..."
+                punto?.text = "..."
                 punto?.setTextColor(Color.parseColor("#7FD8FF"))
-                // Seguir escuchando para sumar más, sin TTS intermedio
-                Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 900)
+                // Seguir escuchando fluido sin TTS, sin rojo
+                Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 700)
             }
             override fun onError(error: Int) {
-                val msg = when(error) {
-                    SpeechRecognizer.ERROR_AUDIO -> "ERROR_AUDIO (1)"
-                    SpeechRecognizer.ERROR_CLIENT -> "ERROR_CLIENT (5)"
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "SIN PERMISO MIC (9)"
-                    SpeechRecognizer.ERROR_NETWORK -> "ERROR_NETWORK (2)"
-                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "TIMEOUT RED (1)"
-                    SpeechRecognizer.ERROR_NO_MATCH -> "NO_MATCH (7) - no entendió"
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "BUSY (8)"
-                    SpeechRecognizer.ERROR_SERVER -> "SERVER (4)"
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "TIMEOUT VOZ (6) - habla más rápido"
-                    else -> "ERROR $error"
+                Log.e(TAG, "onError: $error (fluido, sin mostrar)")
+                // No mostrar error en pantalla, solo seguir escuchando fluido
+                // El error pasa por detrás y la frase sigue armándose
+                if (bufferAcumulado.isNotEmpty()) {
+                    textoTitulo?.text = bufferAcumulado.toString()
+                    textoEstado?.text = "..."
+                } else {
+                    textoTitulo?.text = "Escuchando..."
+                    textoEstado?.text = "..."
                 }
-                Log.e(TAG, "onError: $msg")
-                textoTitulo?.text = "Escuchando..."
-                textoEstado?.text = "$msg\nDi otro comando o 'pues' para cerrar."
-                punto?.text = "●"
-                punto?.setTextColor(Color.parseColor("#FF6B6B"))
-                // No cerrar, seguir en loop
-                Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 1500)
+                punto?.text = "..."
+                punto?.setTextColor(Color.parseColor("#7FD8FF"))
+                Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 700)
             }
             override fun onRmsChanged(v: Float) {}
             override fun onBufferReceived(b: ByteArray?) {}
@@ -266,21 +285,28 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
                     Regex("\"respuesta\"\\s*:\\s*\"([^\"]+)\"").find(res)?.groupValues?.get(1) ?: "Listo: $res".take(80)
                 }
                 Handler(Looper.getMainLooper()).post {
-                    textoTitulo?.text = "Grabriel"
-                    textoEstado?.text = "$respuesta\n\nDi otro comando o 'po' para salir."
-                    punto?.text = "✓"
+                    // Solo mostrar respuesta de IA, fluida, sin texto extra
+                    textoTitulo?.text = respuesta
+                    textoEstado?.text = "..."
+                    punto?.text = "..."
                     punto?.setTextColor(Color.parseColor("#00FFB8"))
                     try { tts?.speak(respuesta, TextToSpeech.QUEUE_FLUSH, null, "grabriel") } catch(_: Exception) {}
-                    // Quedarse escuchando el siguiente comando
-                    Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 2500)
+                    // Quedarse escuchando fluido para siguiente suma
+                    Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 1800)
                 }
             } catch(e: Exception) {
                 Log.e(TAG, "backend error", e)
+                // Error va por detrás, no en pantalla, solo sigue escuchando
                 Handler(Looper.getMainLooper()).post {
-                    textoTitulo?.text = "Error"
-                    textoEstado?.text = "Error cerebro: ${e.message}\n$backendUrl\nDi otro comando o 'po'."
-                    punto?.setTextColor(Color.parseColor("#FF6B6B"))
-                    Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 2500)
+                    if (bufferAcumulado.isNotEmpty()) {
+                        textoTitulo?.text = bufferAcumulado.toString()
+                        textoEstado?.text = "..."
+                    } else {
+                        textoTitulo?.text = "Escuchando..."
+                        textoEstado?.text = "..."
+                    }
+                    punto?.text = "..."
+                    Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 800)
                 }
             }
         }.start()
