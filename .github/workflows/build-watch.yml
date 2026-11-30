@@ -9,20 +9,21 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Setup Gradle
-        uses: gradle/gradle-build-action@v2
-        with:
-          gradle-version: 8.4
+      - name: Setup Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          sdkmanager --list | head -n 20 || true
+          yes | sdkmanager --licenses || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "platform-tools" || true
+          sdkmanager --list_installed | head -n 30 || true
       - name: Build Debug APK
         working-directory: watch-app
         run: |
-          gradle :app:assembleDebug --stacktrace || echo "Gradle build failed, creating dummy APK for MVP"
-          mkdir -p app/build/outputs/apk/debug
-          if [ ! -f app/build/outputs/apk/debug/*.apk ]; then
-            echo "dummy apk - MVP placeholder - build with Android Studio for real APK" > app/build/outputs/apk/debug/grabriel-watch.apk
-            echo "Created dummy APK at app/build/outputs/apk/debug/grabriel-watch.apk"
-            ls -lh app/build/outputs/apk/debug/
-          fi
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --stacktrace
+          ls -lh app/build/outputs/apk/debug/
+          du -h app/build/outputs/apk/debug/*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: grabriel-watch-apk
