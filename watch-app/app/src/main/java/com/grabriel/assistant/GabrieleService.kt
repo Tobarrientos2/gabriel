@@ -16,7 +16,7 @@ class GabrieleService : VoiceInteractionService() {
         // Yo listo
     }
 
-    override fun onNewSession(bundle: Bundle?): VoiceInteractionSession {
+    override fun onNewSession(args: Bundle): VoiceInteractionSession {
         return GrabrielSession(this)
     }
 }

@@ -7,6 +7,7 @@ import android.speech.SpeechRecognizer
 import android.speech.RecognitionListener
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Bundle
 
 /**
  * CAVERNICOLA: Oreja siempre abierta.
