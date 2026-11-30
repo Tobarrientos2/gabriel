@@ -21,7 +21,7 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
     private var textoVista: TextView? = null
-    private val backendUrl = "https://gabriel-production.up.railway.app/ask"
+    private val backendUrl = "https://gabriel-production-70c43aa7.up.railway.app/ask"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
