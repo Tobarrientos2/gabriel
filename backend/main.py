@@ -183,7 +183,7 @@ async def ask(entrada: TextoEntrada):
                 r = requests.post(
                     "https://api.groq.com/openai/v1/chat/completions",
                     headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
-                    json={"model": "llama-3.1-8b-instant", "messages": mensajes_groq, "temperature": 0.7, "max_tokens": 200},
+                    json={"model": "llama3-8b-8192", "messages": mensajes_groq, "temperature": 0.7, "max_tokens": 200},
                     timeout=8
                 )
                 if r.status_code == 200:
