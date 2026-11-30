@@ -6,6 +6,7 @@ from fastapi import FastAPI, File, UploadFile, Form
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 import os
+import requests
 from typing import Optional
 
 app = FastAPI(title="Grabriel Cerebro MVP")
@@ -168,16 +169,46 @@ async def ask(entrada: TextoEntrada):
         respuesta = "Hola. Yo escuchar. Dime qué hacer."
 
     else:
-        # No hay tool: respuesta generativa tipo "ups" con voz asistente
-        # Aquí irá tu LLM generativo real (OpenAI/Gemini) con memoria de sesión
-        ups_variants = [
-            f"Ups, no pille bien eso de '{entrada.texto}'. ¿Me lo dices de nuevo y terminas con pues?",
-            "Ups, no tengo tool para eso. ¿Cómo lo digo? Termina con pues cuando sea todo.",
-            f"Ups, no caché '{entrada.texto}'. Repítemelo y cierra con pues."
-        ]
-        # Simple hash para variar sin LLM aún
-        idx = len(entrada.texto) % len(ups_variants)
-        respuesta = ups_variants[idx]
+        # No hay tool: intentar Groq IA real con memoria, fallback a ups mock
+        groq_key = os.environ.get("GROQ_API_KEY", "")
+        if groq_key:
+            try:
+                # Construir historial para Groq (últimos 10 msgs de la sesión)
+                historial = sesiones[sid]["mensajes"][-10:]
+                mensajes_groq = [{"role": "system", "content": "Eres Grabriel, asistente del reloj Galaxy Watch Ultra 2 de Tomás. Respondes corto, útil, en español chileno simple, como caveman pero inteligente. Usas memoria de la sesión. Si no sabes, di ups breve y pide que repita terminando con pues. No digas 'yo entender'."}]
+                for m in historial:
+                    rol = "assistant" if m["rol"] == "assistant" else "user"
+                    mensajes_groq.append({"role": rol, "content": m["texto"]})
+                # Asegurar último user es el actual (ya está en historial)
+                r = requests.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                    json={"model": "llama-3.1-8b-instant", "messages": mensajes_groq, "temperature": 0.7, "max_tokens": 200},
+                    timeout=8
+                )
+                if r.status_code == 200:
+                    respuesta = r.json()["choices"][0]["message"]["content"].strip()
+                    print(f"[GROQ OK] {respuesta[:80]}")
+                else:
+                    print(f"[GROQ FAIL] {r.status_code} {r.text[:200]}")
+                    raise Exception(f"Groq {r.status_code}")
+            except Exception as e:
+                print(f"[GROQ ERROR] {e}, fallback ups")
+                ups_variants = [
+                    f"Ups, no pille bien eso de '{entrada.texto}'. ¿Me lo dices de nuevo y terminas con pues?",
+                    "Ups, no tengo tool para eso. ¿Cómo lo digo? Termina con pues cuando sea todo.",
+                    f"Ups, no caché '{entrada.texto}'. Repítemelo y cierra con pues."
+                ]
+                idx = len(entrada.texto) % len(ups_variants)
+                respuesta = ups_variants[idx]
+        else:
+            ups_variants = [
+                f"Ups, no pille bien eso de '{entrada.texto}'. ¿Me lo dices de nuevo y terminas con pues?",
+                "Ups, no tengo tool para eso. ¿Cómo lo digo? Termina con pues cuando sea todo.",
+                f"Ups, no caché '{entrada.texto}'. Repítemelo y cierra con pues."
+            ]
+            idx = len(entrada.texto) % len(ups_variants)
+            respuesta = ups_variants[idx]
 
     # Guardar respuesta en memoria de sesión
     sesiones[sid]["mensajes"].append({"rol": "assistant", "texto": respuesta, "tool": tool_usada, "ts": time.time()})
