@@ -5,6 +5,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            watch-app/.gradle
+          key: gradle-${{ hashFiles('watch-app/gradle/wrapper/gradle-wrapper.properties', 'watch-app/app/build.gradle.kts', 'watch-app/settings.gradle.kts') }}
+          restore-keys: gradle-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -18,17 +27,18 @@ jobs:
         working-directory: watch-app
         run: |
           chmod +x gradlew
-          # Retry 3 veces por 429 Maven Central (Too Many Requests)
+          # Retry 3 veces por 429 Maven Central con timeout de 5 min por intento
           for i in 1 2 3; do
             echo "=== Intento $i ==="
-            ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee build.log
+            timeout 300 ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee build.log
             EC=${PIPESTATUS[0]}
             echo "BUILD_EXIT:$EC"
             if [ $EC -eq 0 ] && ls app/build/outputs/apk/debug/*.apk 1>/dev/null 2>&1; then
               break
             fi
-            echo "Fallo intento $i, esperando 60s por 429..."
-            sleep 60
+            if [ $EC -eq 124 ]; then echo "Timeout 300s, reintentando..."; fi
+            echo "Fallo intento $i, esperando 90s por 429..."
+            sleep 90
           done
           ls -lh app/build/outputs/apk/debug/ 2>&1 | head -n 20 || echo "no apk yet"
           tail -n 200 build.log || true
