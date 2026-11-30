@@ -30,10 +30,18 @@ class GrabrielVoiceInteractionSessionService : VoiceInteractionSessionService() 
 class GrabrielSession(private val service: VoiceInteractionSessionService) : VoiceInteractionSession(service) {
     override fun onShow(args: Bundle?, flags: Int) {
         super.onShow(args, flags)
-        val intent = Intent(context, AssistantSessionActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
+        android.util.Log.d("GrabrielSession", "onShow long-press -> AssistantSessionActivity")
+        // Pequeña pausa para liberar mic del VoiceInteractionService antes de SpeechRecognizer
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            try {
+                val intent = Intent(context, AssistantSessionActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            } catch(e: Exception) {
+                android.util.Log.e("GrabrielSession", "startActivity fail", e)
+            }
+        }, 300)
     }
 }
 
