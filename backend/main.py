@@ -84,9 +84,16 @@ async def ask(entrada: TextoEntrada):
         respuesta = "Hola. Yo escuchar. Dime qué hacer."
 
     else:
-        # Respuesta LLM simulada (aquí conectas OpenAI/Gemini)
-        # Por ahora respuesta genérica para MVP
-        respuesta = f"Yo entender: '{entrada.texto}'. Tool no encontrada, pero yo responder igual. (Conecta tu LLM aquí)"
+        # No hay tool: respuesta generativa tipo "ups" con voz asistente
+        # Aquí irá tu LLM generativo real (OpenAI/Gemini) con memoria de sesión
+        ups_variants = [
+            f"Ups, no pille bien eso de '{entrada.texto}'. ¿Me lo dices de nuevo y terminas con pues?",
+            "Ups, no tengo tool para eso. ¿Cómo lo digo? Termina con pues cuando sea todo.",
+            f"Ups, no caché '{entrada.texto}'. Repítemelo y cierra con pues."
+        ]
+        # Simple hash para variar sin LLM aún
+        idx = len(entrada.texto) % len(ups_variants)
+        respuesta = ups_variants[idx]
 
     return {
         "texto_entrada": entrada.texto,
