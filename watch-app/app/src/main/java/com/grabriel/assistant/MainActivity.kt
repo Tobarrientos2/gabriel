@@ -13,6 +13,12 @@ import android.widget.TextView
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Si viene de ASSIST (long-press), ir directo a escuchar sin mostrar botón
+        if (intent?.action == "android.intent.action.ASSIST") {
+            startActivity(Intent(this, AssistantSessionActivity::class.java))
+            finish()
+            return
+        }
         // Arrancar oreja ey gabriel al abrir la app
         try { startForegroundService(Intent(this, HotwordService::class.java)) } catch (_: Exception) {}
         try { startService(Intent(this, HotwordService::class.java)) } catch (_: Exception) {}
