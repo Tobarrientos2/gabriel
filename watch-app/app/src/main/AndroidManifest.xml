@@ -11,7 +11,7 @@
         android:allowBackup="true"
         android:label="Grabriel">
 
-        <!-- 1. YO SER ASISTENTE POR DEFECTO -->
+        <!-- 1. YO SER ASISTENTE POR DEFECTO - 3 servicios obligatorios -->
         <service
             android:name=".GabrieleService"
             android:exported="true"
@@ -24,6 +24,24 @@
                 android:resource="@xml/voice_interaction" />
         </service>
 
+        <service
+            android:name=".GrabrielVoiceInteractionSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionSessionService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".GrabrielRecognitionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
+
         <service android:name=".HotwordService"
             android:foregroundServiceType="microphone" />
 
@@ -34,6 +52,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Necesario para que Samsung One UI / Wear OS muestre la app en Ajustes -> Asistente -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 

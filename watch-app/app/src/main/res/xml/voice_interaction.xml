@@ -1,2 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<voice-interaction/>
+<voice-interaction xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.grabriel.assistant.GrabrielVoiceInteractionSessionService"
+    android:recognitionService="com.grabriel.assistant.GrabrielRecognitionService"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />
