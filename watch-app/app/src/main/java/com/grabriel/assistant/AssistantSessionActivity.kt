@@ -31,6 +31,7 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
     private val backendUrl = "https://gabriel-production-70c43aa7.up.railway.app/ask"
     private val TAG = "GrabrielSession"
     private val bufferAcumulado = StringBuilder()
+    private var sesionId: String? = null
     private fun esCierrePues(texto: String): Boolean {
         val t = texto.trim().lowercase()
         return t == "pues" || t == "pués" || t.endsWith(" pues") || t.endsWith(" pués")
@@ -41,6 +42,7 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        sesionId = intent.getStringExtra("sesion_id")
 
         val gradiente = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -248,8 +250,11 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
                 conn.connectTimeout = 8000
                 conn.readTimeout = 8000
                 conn.doOutput = true
-                // Usar JSONObject para escapar bien comillas
-                val json = JSONObject().apply { put("texto", textoLimpio) }.toString()
+                // Usar JSONObject para escapar bien comillas + sesion
+                val json = JSONObject().apply {
+                    put("texto", textoLimpio)
+                    if (sesionId != null) put("sesion_id", sesionId)
+                }.toString()
                 conn.outputStream.write(json.toByteArray(Charsets.UTF_8))
                 val code = conn.responseCode
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream

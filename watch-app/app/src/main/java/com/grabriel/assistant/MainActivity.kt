@@ -87,6 +87,25 @@ class MainActivity : Activity() {
             }
         }
 
+        val botonSesiones = Button(this).apply {
+            text = "Chats"
+            textSize = 11f
+            setTextColor(Color.parseColor("#D0D0E8"))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 32f
+                setColor(Color.parseColor("#2A2345"))
+                setStroke(2, Color.parseColor("#444466"))
+            }
+            setPadding(32, 12, 32, 12)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, 12, 0, 0)
+            layoutParams = lp
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, SessionsMenuActivity::class.java))
+            }
+        }
+
         // contenedor centrado para reloj redondo
         val centro = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -96,6 +115,7 @@ class MainActivity : Activity() {
             addView(subtitulo)
             addView(punto)
             addView(boton)
+            addView(botonSesiones)
         }
 
         root.addView(centro)

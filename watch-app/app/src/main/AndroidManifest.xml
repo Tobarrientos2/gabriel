@@ -62,5 +62,7 @@
 
         <activity android:name=".AssistantSessionActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".SessionsMenuActivity"
+            android:theme="@android:style/Theme.DeviceDefault" />
     </application>
 </manifest>
