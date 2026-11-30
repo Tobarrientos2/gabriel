@@ -215,7 +215,7 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
                 Log.e(TAG, "backend error", e)
                 Handler(Looper.getMainLooper()).post {
                     textoTitulo?.text = "Error"
-                    textoEstado?.text = "Error cerebro: ${e.message}\n$url"
+                    textoEstado?.text = "Error cerebro: ${e.message}\n$backendUrl"
                     punto?.setTextColor(Color.parseColor("#FF6B6B"))
                     finishDelayed(3500)
                 }
