@@ -122,12 +122,31 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
                 Log.d(TAG, "onResults: $texto")
                 if (texto.isBlank()) {
                     textoTitulo?.text = "No entendí"
-                    textoEstado?.text = "Vacío. Intenta de nuevo."
-                    finishDelayed()
+                    textoEstado?.text = "Vacío. Di otro comando o di 'po' para salir."
+                    // Seguir escuchando en vez de cerrar
+                    Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 1200)
+                    return
+                }
+                // "po" solo = salir del loop
+                if (texto.trim().lowercase() == "po" || texto.trim().lowercase().endsWith(" po")) {
+                    textoTitulo?.text = "Chao"
+                    textoEstado?.text = "Po recibido. Cerrando."
+                    punto?.text = "○"
+                    try { tts?.speak("Chao", TextToSpeech.QUEUE_FLUSH, null, "grabriel") } catch(_: Exception) {}
+                    finishDelayed(1200)
                     return
                 }
                 // Limpiar "ey gabriel" si lo dijo con botón
                 val limpio = texto.replace(Regex("^(ey|hey|oye|ei)\\s+gabriel[\\s,]*", RegexOption.IGNORE_CASE), "").trim().ifEmpty { texto }
+                // Si limpio es "po" también salir
+                if (limpio.trim().lowercase() == "po") {
+                    textoTitulo?.text = "Chao"
+                    textoEstado?.text = "Po recibido. Cerrando."
+                    punto?.text = "○"
+                    try { tts?.speak("Chao", TextToSpeech.QUEUE_FLUSH, null, "grabriel") } catch(_: Exception) {}
+                    finishDelayed(1200)
+                    return
+                }
                 textoTitulo?.text = "Tú dijiste"
                 textoEstado?.text = "\"$texto\"\n→ \"$limpio\"\nYo pensando..."
                 punto?.text = "◐"
@@ -147,11 +166,12 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
                     else -> "ERROR $error"
                 }
                 Log.e(TAG, "onError: $msg")
-                textoTitulo?.text = "No escuchar"
-                textoEstado?.text = "$msg\nIntenta de nuevo.\nHabla: prende luz cocina"
+                textoTitulo?.text = "Escuchando..."
+                textoEstado?.text = "$msg\nDi otro comando o 'po' para salir."
                 punto?.text = "●"
                 punto?.setTextColor(Color.parseColor("#FF6B6B"))
-                finishDelayed(3500)
+                // No cerrar, seguir en loop
+                Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 1500)
             }
             override fun onRmsChanged(v: Float) {}
             override fun onBufferReceived(b: ByteArray?) {}
@@ -205,19 +225,20 @@ class AssistantSessionActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 Handler(Looper.getMainLooper()).post {
                     textoTitulo?.text = "Grabriel"
-                    textoEstado?.text = respuesta
+                    textoEstado?.text = "$respuesta\n\nDi otro comando o 'po' para salir."
                     punto?.text = "✓"
                     punto?.setTextColor(Color.parseColor("#00FFB8"))
                     try { tts?.speak(respuesta, TextToSpeech.QUEUE_FLUSH, null, "grabriel") } catch(_: Exception) {}
-                    finishDelayed(4000)
+                    // Quedarse escuchando el siguiente comando
+                    Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 2500)
                 }
             } catch(e: Exception) {
                 Log.e(TAG, "backend error", e)
                 Handler(Looper.getMainLooper()).post {
                     textoTitulo?.text = "Error"
-                    textoEstado?.text = "Error cerebro: ${e.message}\n$backendUrl"
+                    textoEstado?.text = "Error cerebro: ${e.message}\n$backendUrl\nDi otro comando o 'po'."
                     punto?.setTextColor(Color.parseColor("#FF6B6B"))
-                    finishDelayed(3500)
+                    Handler(Looper.getMainLooper()).postDelayed({ escucharOrden() }, 2500)
                 }
             }
         }.start()
