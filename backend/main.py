@@ -231,6 +231,23 @@ async def ask(entrada: TextoEntrada):
                     tool_usada = None
                     datos_tool = {}
                     print(f"[GROQ CHAT] {raw[:60]} -> {respuesta[:60]}")
+                    # Fallback honesto si Groq dijo Ok guardado pero usuario pidió algo generativo claro
+                    if respuesta == "Ok, guardado." and any(k in texto for k in ["chiste", "cuentame", "cuéntame", "palmeiras", "basquetbol", "basquet", "nba", "partido"]):
+                        try:
+                            fallback_q = texto_raw.replace(" pues","").strip()
+                            r2 = requests.post(
+                                "https://api.groq.com/openai/v1/chat/completions",
+                                headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                                json={"model": "openai/gpt-oss-20b", "messages": [{"role":"system","content":"Eres Grabriel, reloj Tomás. Max 22 palabras, español chileno simple, útil. Si piden chiste, cuenta uno."},{"role":"user","content": fallback_q}], "temperature": 0.8, "max_tokens": 80},
+                                timeout=8
+                            )
+                            if r2.status_code == 200:
+                                raw2 = r2.json()["choices"][0]["message"].get("content","").strip()
+                                if raw2 and raw2 != "Ok, guardado.":
+                                    respuesta = control_core.guard_respuesta(entrada.texto, raw2, False)
+                                    print(f"[GROQ FALLBACK] {fallback_q[:30]} -> {respuesta}")
+                        except Exception as fe:
+                            print(f"[FALLBACK ERROR] {fe}")
             else:
                 print(f"[GROQ FAIL] {r.status_code} {r.text[:200]}")
                 raise Exception(f"Groq {r.status_code}")
