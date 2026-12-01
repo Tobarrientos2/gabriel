@@ -36,12 +36,12 @@ TOOLS_DEF = [
         "type": "function",
         "function": {
             "name": "agendar",
-            "description": "Agendar recordatorio",
+            "description": "Agendar recordatorio/tarea. Úsalo cuando el usuario diga 'agendar', 'agenda', 'recuerdame', 'anota' con fecha/hora.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "texto": {"type": "string"},
-                    "cuando": {"type": "string"}
+                    "texto": {"type": "string", "description": "qué agendar"},
+                    "cuando": {"type": "string", "description": "cuándo, ej: mañana 10am, 2026-12-01"}
                 },
                 "required": ["texto"]
             }
@@ -173,7 +173,7 @@ async def ask(entrada: TextoEntrada):
     if groq_key:
         try:
             historial = sesiones[sid]["mensajes"][-10:]
-            msgs = [{"role": "system", "content": "Eres Grabriel, reloj de Tomás. Español chileno simple, breve, útil. Máx 22 palabras. No uses 'siento escuchar' ni 'aquí estoy'. Si piden chiste, cuenta uno. Si preguntan dato, responde directo. No ofrezcas ayuda no pedida."}]
+            msgs = [{"role": "system", "content": "Eres Grabriel, reloj de Tomás. Español chileno simple, breve, útil. Máx 22 palabras. No uses 'siento escuchar' ni 'aquí estoy'. Si piden chiste, cuenta uno. Si preguntan dato actual, usa buscar_web. Si dicen 'agendar/agenda/recuerdame' usa agendar. Si dicen 'prender/apagar luz' usa prender_luz. No ofrezcas ayuda no pedida."}]
             for m in historial:
                 rol = "assistant" if m["rol"] == "assistant" else "user"
                 msgs.append({"role": rol, "content": m["texto"]})
