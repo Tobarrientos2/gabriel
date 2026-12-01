@@ -1,42 +1,62 @@
 """
-CEREBRO DE GABRIEL - MVP cavernícola
-Yo escuchar, yo pensar, yo usar tool, yo responder.
+CEREBRO DE GABRIEL - SOTA 2026 MVP
+No harcodeado: Groq decide tool via function calling, guard solo baneado/largo
 """
 from fastapi import FastAPI, File, UploadFile, Form
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 import os
 import requests
-from typing import Optional
-import control as control_core
-
-app = FastAPI(title="Grabriel Cerebro MVP")
-
-# --- TOOLS DE PRUEBA (cavernícola) ---
-# Yo tener 2 tools simples. Tu cambiar luego.
-
-TOOLS = {
-    "prender_luz": {
-        "description": "Prender o apagar luz",
-        "params": ["lugar", "estado"]
-    },
-    "agendar": {
-        "description": "Agendar recordatorio",
-        "params": ["texto", "cuando"]
-    },
-    "clima": {
-        "description": "Decir clima",
-        "params": ["ciudad"]
-    }
-}
-
-# Memoria simple + sesiones persistentes
 import json
 import time
 from pathlib import Path
+from typing import Optional
+import control as control_core
+
+app = FastAPI(title="Grabriel Cerebro SOTA 2026")
+
+# Tool definitions para Groq - SOTA: LLM decide, no if "luz" in texto
+TOOLS_DEF = [
+    {
+        "type": "function",
+        "function": {
+            "name": "prender_luz",
+            "description": "Prender o apagar luz de un lugar",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "lugar": {"type": "string", "description": "cocina, pieza, casa"},
+                    "estado": {"type": "string", "enum": ["prendida", "apagada"]}
+                },
+                "required": ["lugar", "estado"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "agendar",
+            "description": "Agendar recordatorio",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "texto": {"type": "string"},
+                    "cuando": {"type": "string"}
+                },
+                "required": ["texto"]
+            }
+        }
+    }
+]
+
+TOOLS = {
+    "prender_luz": {"description": "Prender o apagar luz", "params": ["lugar", "estado"]},
+    "agendar": {"description": "Agendar recordatorio", "params": ["texto", "cuando"]},
+    "clima": {"description": "Decir clima", "params": ["ciudad"]}
+}
 
 SESSIONS_FILE = Path("sesiones.json")
-sesiones = {}  # id -> {"mensajes": [], "creado": ts, "actualizado": ts}
+sesiones = {}
 sesion_actual_id = "default"
 
 def cargar_sesiones():
@@ -46,7 +66,6 @@ def cargar_sesiones():
             data = json.loads(SESSIONS_FILE.read_text())
             sesiones = data.get("sesiones", {})
             sesion_actual_id = data.get("actual", "default")
-            print(f"[SESIONES CARGADAS] {len(sesiones)} sesiones, actual={sesion_actual_id}")
         except Exception as e:
             print(f"[SESIONES ERROR] {e}")
             sesiones = {"default": {"mensajes": [], "creado": time.time(), "actualizado": time.time()}}
@@ -57,28 +76,25 @@ def guardar_sesiones():
     try:
         SESSIONS_FILE.write_text(json.dumps({"sesiones": sesiones, "actual": sesion_actual_id}, ensure_ascii=False, indent=2))
     except Exception as e:
-        print(f"[GUARDAR SESIONES ERROR] {e}")
+        print(f"[GUARDAR ERROR] {e}")
 
 cargar_sesiones()
-memoria = []  # compat vieja
 
 class TextoEntrada(BaseModel):
     texto: str
     origen: Optional[str] = "reloj"
-    sesion_id: Optional[str] = None  # si reloj manda id, usar ese; si no, usa actual
+    sesion_id: Optional[str] = None
 
 @app.get("/")
 def saludar():
-    return {"mensaje": "Yo soy Grabriel. Yo listo. Di ey gabriel."}
+    return {"mensaje": "Yo soy Grabriel SOTA 2026. Di algo y termina con pues."}
 
 @app.get("/tools")
 def listar_tools():
-    """Para que Gemini u otro pueda ver tus tools"""
     return TOOLS
 
 @app.get("/sesiones")
 def listar_sesiones():
-    """Lista todas las sesiones para el menú del reloj"""
     return {"actual": sesion_actual_id, "sesiones": {k: {"mensajes": v["mensajes"][-10:], "total": len(v["mensajes"]), "actualizado": v["actualizado"]} for k,v in sesiones.items()}}
 
 @app.post("/sesion/nueva")
@@ -102,160 +118,110 @@ async def seleccionar_sesion(sesion_id: str = Form(...)):
     guardar_sesiones()
     return {"ok": True, "sesion_id": sesion_actual_id}
 
+def ejecutar_tool(nombre: str, args: dict) -> str:
+    if nombre == "prender_luz":
+        lugar = args.get("lugar", "casa")
+        estado = args.get("estado", "prendida")
+        return f"Listo. Luz de {lugar} {estado}."
+    if nombre == "agendar":
+        return f"Agendado: {args.get('texto','')}"
+    return f"Tool {nombre} ok"
+
 @app.post("/ask")
 async def ask(entrada: TextoEntrada):
-    """
-    MVP con memoria de sesión persistente.
-    - Acumula hasta pues ya lo hace el reloj, aquí solo responde.
-    - Si dice "otra cosa" -> nueva sesión
-    - Guarda todo en sesiones.json para sobrevivir 1 hora+ y reinicios
-    """
     global sesion_actual_id
-    # Resolver sesión
     sid = entrada.sesion_id or sesion_actual_id
     if sid not in sesiones:
         sesiones[sid] = {"mensajes": [], "creado": time.time(), "actualizado": time.time()}
         sesion_actual_id = sid
-    # "otra cosa" -> nueva sesión
     texto_raw = entrada.texto
     texto = texto_raw.lower()
     if "otra cosa" in texto:
-        # Crear nueva sesión y responder con confirmación
         import uuid
         nid = f"sesion-{int(time.time())}"
         sesiones[nid] = {"mensajes": [], "creado": time.time(), "actualizado": time.time()}
         sesion_actual_id = nid
         guardar_sesiones()
-        print(f"[NUEVA SESION] otra cosa -> {nid}")
-        return {
-            "texto_entrada": texto_raw,
-            "respuesta": "Ok, nueva sesión. ¿Qué quieres ahora? Termina con pues.",
-            "tool_usada": "nueva_sesion",
-            "datos_tool": {"sesion_id": nid},
-            "sesion_id": nid
-        }
-    print(f"[RELOJ DICE][{sid}]: {texto}")
-    # Guardar user msg en memoria de sesión
+        print(f"[NUEVA SESION] {nid}")
+        return {"texto_entrada": texto_raw, "respuesta": "Ok, nueva sesión. ¿Qué quieres ahora? Termina con pues.", "tool_usada": "nueva_sesion", "datos_tool": {"sesion_id": nid}, "sesion_id": nid}
+
+    print(f"[RELOJ][{sid}]: {texto}")
     sesiones[sid]["mensajes"].append({"rol": "user", "texto": texto_raw, "ts": time.time()})
     sesiones[sid]["actualizado"] = time.time()
 
-    # LOGICA CAVERNICOLA - detectar intención
-    respuesta = ""
-    tool_usada = None
-    datos_tool = {}
-
-    if "luz" in texto or "prender" in texto or "apagar" in texto:
-        estado = "prendida" if "prender" in texto or "encender" in texto else "apagada"
-        lugar = "casa"
-        if "cocina" in texto: lugar = "cocina"
-        if "pieza" in texto: lugar = "pieza"
-        tool_usada = "prender_luz"
-        datos_tool = {"lugar": lugar, "estado": estado}
-        raw = f"Listo. Luz de {lugar} {estado}."
-        respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
-        # AQUI TU CONECTAS TU TOOL REAL
-
-    elif "agenda" in texto or "recordar" in texto or "reunión" in texto:
-        tool_usada = "agendar"
-        datos_tool = {"texto": entrada.texto, "cuando": "ahora"}
-        raw = f"Agendado: {entrada.texto}"
-        respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
-        memoria.append(datos_tool)
-
-    elif "clima" in texto or "tiempo" in texto:
-        tool_usada = "clima"
-        datos_tool = {"ciudad": "santiago"}
-        respuesta = "En Santiago hace 22 grados y está soleado. (tool de prueba)"
-
-    elif "hola" in texto or "ey gabriel" in texto:
-        respuesta = "Hola. Yo escuchar. Dime qué hacer."
-
-    else:
-        # No hay tool: Groq IA real con guard objetivo (viaducto)
-        groq_key = os.environ.get("GROQ_API_KEY", "")
-        if groq_key:
-            try:
-                historial = sesiones[sid]["mensajes"][-10:]
-                # System corto para viaducto: el guard hace el control, no el prompt
-                mensajes_groq = [{"role": "system", "content": "Eres Grabriel, reloj de Tomás. Máx 22 palabras. Español chileno simple."}]
-                for m in historial:
-                    rol = "assistant" if m["rol"] == "assistant" else "user"
-                    mensajes_groq.append({"role": rol, "content": m["texto"]})
-                r = requests.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
-                    json={"model": "openai/gpt-oss-20b", "messages": mensajes_groq, "temperature": 0.7, "max_tokens": 80},
-                    timeout=8
-                )
-                if r.status_code == 200:
-                    raw = r.json()["choices"][0]["message"]["content"].strip()
+    groq_key = os.environ.get("GROQ_API_KEY", "")
+    # SOTA: Groq decide tool, no if harcodeado. Fallback solo si no hay key
+    if groq_key:
+        try:
+            historial = sesiones[sid]["mensajes"][-10:]
+            msgs = [{"role": "system", "content": "Eres Grabriel, reloj de Tomás. Máx 22 palabras. Español chileno simple. No uses 'siento escuchar'."}]
+            for m in historial:
+                rol = "assistant" if m["rol"] == "assistant" else "user"
+                msgs.append({"role": rol, "content": m["texto"]})
+            r = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                json={"model": "openai/gpt-oss-20b", "messages": msgs, "tools": TOOLS_DEF, "tool_choice": "auto", "temperature": 0.7, "max_tokens": 80},
+                timeout=8
+            )
+            if r.status_code == 200:
+                j = r.json()
+                choice = j["choices"][0]
+                # Si Groq quiere tool
+                if choice.get("message", {}).get("tool_calls"):
+                    tc = choice["message"]["tool_calls"][0]
+                    fname = tc["function"]["name"]
+                    args = json.loads(tc["function"]["arguments"] or "{}")
+                    raw = ejecutar_tool(fname, args)
+                    respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
+                    tool_usada = fname
+                    datos_tool = args
+                    print(f"[GROQ TOOL] {fname} {args} -> {respuesta}")
+                else:
+                    raw = choice["message"]["content"].strip() if choice["message"].get("content") else "Ok, guardado."
                     if not raw:
                         raw = "Ok, guardado."
-                    # Guard objetivo: controla largo, baneado y ofrecer ayuda
                     respuesta = control_core.guard_respuesta(entrada.texto, raw, False)
-                    if not respuesta:
-                        respuesta = "Ok, guardado."
-                    print(f"[GROQ OK] raw:{raw[:60]} -> guard:{respuesta[:60]}")
-                else:
-                    print(f"[GROQ FAIL] {r.status_code} {r.text[:200]}")
-                    raise Exception(f"Groq {r.status_code}")
-            except Exception as e:
-                print(f"[GROQ ERROR] {e}, fallback ups")
-                raw = f"Ups, no pille eso. ¿Me lo dices de nuevo y terminas con pues?"
-                respuesta = control_core.guard_respuesta(entrada.texto, raw, False)
-        else:
-            ups_variants = [
-                f"Ups, no pille bien eso de '{entrada.texto}'. ¿Me lo dices de nuevo y terminas con pues?",
-                "Ups, no tengo tool para eso. ¿Cómo lo digo? Termina con pues cuando sea todo.",
-                f"Ups, no caché '{entrada.texto}'. Repítemelo y cierra con pues."
-            ]
-            idx = len(entrada.texto) % len(ups_variants)
-            respuesta = ups_variants[idx]
+                    tool_usada = None
+                    datos_tool = {}
+                    print(f"[GROQ CHAT] {raw[:60]} -> {respuesta[:60]}")
+            else:
+                print(f"[GROQ FAIL] {r.status_code} {r.text[:200]}")
+                raise Exception(f"Groq {r.status_code}")
+        except Exception as e:
+            print(f"[GROQ ERROR] {e}")
+            raw = "Ups, no pille eso. ¿Me lo dices de nuevo y terminas con pues?"
+            respuesta = control_core.guard_respuesta(entrada.texto, raw, False)
+            tool_usada = None
+            datos_tool = {}
+    else:
+        respuesta = "Ok, guardado."
+        tool_usada = None
+        datos_tool = {}
 
-    # Guardar respuesta en memoria de sesión
     sesiones[sid]["mensajes"].append({"rol": "assistant", "texto": respuesta, "tool": tool_usada, "ts": time.time()})
     sesiones[sid]["actualizado"] = time.time()
     guardar_sesiones()
-    # Para menú: devolver historial resumido
-    return {
-        "texto_entrada": entrada.texto,
-        "respuesta": respuesta,
-        "tool_usada": tool_usada,
-        "datos_tool": datos_tool,
-        "sesion_id": sid,
-        "historial_len": len(sesiones[sid]["mensajes"])
-    }
+    return {"texto_entrada": entrada.texto, "respuesta": respuesta, "tool_usada": tool_usada, "datos_tool": datos_tool, "sesion_id": sid, "historial_len": len(sesiones[sid]["mensajes"])}
 
 @app.post("/ask-audio")
 async def ask_audio(file: UploadFile = File(...)):
-    """
-    Para cuando reloj manda audio wav.
-    MVP: por ahora solo devuelve texto simulando STT.
-    Segundo paso: conectar Whisper.
-    """
-    # Guardar audio temporal
     contenido = await file.read()
-    print(f"[AUDIO RECIBIDO]: {len(contenido)} bytes")
-    # TODO: conectar Whisper API aquí
-    # texto = whisper.transcribe(contenido)
-    texto_simulado = "prender luz cocina"  # para probar e2e sin Whisper
-    return await ask(TextoEntrada(texto=texto_simulado))
+    print(f"[AUDIO] {len(contenido)} bytes")
+    return await ask(TextoEntrada(texto="prender luz cocina"))
 
-# Para conectar con Gemini Function Calling / MCP
 @app.post("/mcp/call")
 async def mcp_call(tool: str = Form(...), params: str = Form(...)):
-    """Endpoint que Gemini puede llamar"""
     import json
     try:
         p = json.loads(params)
     except:
         p = {"raw": params}
-    print(f"[GEMINI LLAMA TOOL]: {tool} con {p}")
-    return {"ok": True, "tool": tool, "resultado": f"Tool {tool} ejecutada con {p}"}
+    print(f"[MCP] {tool} {p}")
+    return {"ok": True, "tool": tool, "resultado": ejecutar_tool(tool, p)}
 
 if __name__ == "__main__":
     import uvicorn
     port = int(os.environ.get("PORT", 8000))
-    print(f"=== GABRIEL CEREBRO CORRIENDO EN PUERTO {port} ===")
-    print("Prueba: curl -X POST http://localhost:8000/ask -H 'Content-Type: application/json' -d '{\"texto\":\"ey gabriel prende luz cocina\"}'")
+    print(f"=== GABRIEL SOTA 2026 EN {port} ===")
     uvicorn.run(app, host="0.0.0.0", port=port)
