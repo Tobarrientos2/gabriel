@@ -141,8 +141,9 @@ def ejecutar_tool(nombre: str, args: dict) -> str:
         return f"Agendado: {args.get('texto','')}"
     if nombre == "buscar_web":
         q = args.get("query", "")
-        # MVP SOTA: por ahora usa conocimiento de Groq, viaducto para Brave Search futuro
-        return f"Resultado web para '{q}': (aquí iría Brave Search, por ahora Groq responde con su conocimiento)"
+        # Viaducto honesto: sin Brave Search, Groq responde con conocimiento; no mostrar mock al usuario
+        # El caller debe hacer segundo turno Groq para generar respuesta natural
+        return f"__BUSCAR_WEB__:{q}"
     return f"Tool {nombre} ok"
 
 @app.post("/ask")
@@ -172,7 +173,7 @@ async def ask(entrada: TextoEntrada):
     if groq_key:
         try:
             historial = sesiones[sid]["mensajes"][-10:]
-            msgs = [{"role": "system", "content": "Eres Grabriel, reloj de Tomás. Máx 22 palabras. Español chileno simple. No uses 'siento escuchar'."}]
+            msgs = [{"role": "system", "content": "Eres Grabriel, reloj de Tomás. Español chileno simple, breve, útil. Máx 22 palabras. No uses 'siento escuchar' ni 'aquí estoy'. Si piden chiste, cuenta uno. Si preguntan dato, responde directo. No ofrezcas ayuda no pedida."}]
             for m in historial:
                 rol = "assistant" if m["rol"] == "assistant" else "user"
                 msgs.append({"role": rol, "content": m["texto"]})
@@ -189,12 +190,39 @@ async def ask(entrada: TextoEntrada):
                 if choice.get("message", {}).get("tool_calls"):
                     tc = choice["message"]["tool_calls"][0]
                     fname = tc["function"]["name"]
-                    args = json.loads(tc["function"]["arguments"] or "{}")
-                    raw = ejecutar_tool(fname, args)
-                    respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
-                    tool_usada = fname
-                    datos_tool = args
-                    print(f"[GROQ TOOL] {fname} {args} -> {respuesta}")
+                    try:
+                        args = json.loads(tc["function"]["arguments"] or "{}")
+                    except:
+                        args = {}
+                    raw_tool = ejecutar_tool(fname, args)
+                    # buscar_web viaducto: segundo turno Groq con conocimiento, no mock
+                    if raw_tool.startswith("__BUSCAR_WEB__:"):
+                        q = raw_tool[len("__BUSCAR_WEB__:"):]
+                        # Segundo llamado: Groq responde sobre q con conocimiento, sin tools
+                        msgs2 = msgs + [
+                            {"role": "assistant", "content": f"[llamaste a buscar_web query='{q}']", "tool_calls": [{"id": tc.get("id","call_1"), "type":"function","function":{"name":fname,"arguments": json.dumps(args)}}]},
+                            {"role": "tool", "tool_call_id": tc.get("id","call_1"), "content": f"Info web para '{q}' no disponible, usa tu conocimiento para responder breve."}
+                        ]
+                        # Fallback simple: pedir a Groq que responda directo sobre q
+                        r2 = requests.post(
+                            "https://api.groq.com/openai/v1/chat/completions",
+                            headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                            json={"model": "openai/gpt-oss-20b", "messages": msgs + [{"role":"user","content": f"Responde breve (max 22 palabras) sobre: {q}"}], "temperature": 0.7, "max_tokens": 80},
+                            timeout=8
+                        )
+                        if r2.status_code == 200:
+                            raw = r2.json()["choices"][0]["message"].get("content","").strip() or f"Sobre {q}, no tengo dato fresco pero puedo ayudarte."
+                        else:
+                            raw = f"Sobre {q}, no tengo dato fresco."
+                        respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
+                        tool_usada = fname
+                        datos_tool = args
+                        print(f"[GROQ TOOL buscar_web] {q} -> {respuesta}")
+                    else:
+                        respuesta = control_core.guard_respuesta(entrada.texto, raw_tool, True)
+                        tool_usada = fname
+                        datos_tool = args
+                        print(f"[GROQ TOOL] {fname} {args} -> {respuesta}")
                 else:
                     raw = choice["message"]["content"].strip() if choice["message"].get("content") else "Ok, guardado."
                     if not raw:
