@@ -49,7 +49,7 @@ def guard_respuesta(texto_usuario: str, respuesta_llm: str, tool_disponible: boo
     # Sin tool y sin pregunta/chiste/vida: no ofrecer ayuda, solo guardar
     if not tool_disponible and not debe_ofrecer_ayuda(texto_usuario, False):
         low = respuesta_llm.lower()
-        ofrece = any(x in low for x in ["puedo ayudarte", "quieres que", "te ayudo", "necesitas ayuda", "¿en qué te ayudo"])
+        ofrece = any(x in low for x in ["puedo ayudarte", "quieres que", "te ayudo", "necesitas ayuda", "¿en qué te ayudo", "cuéntame", "cuentame", "qué pasó"])
         if ofrece:
             return "Ok, guardado."
     return respuesta_llm
