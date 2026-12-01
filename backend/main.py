@@ -46,6 +46,20 @@ TOOLS_DEF = [
                 "required": ["texto"]
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "buscar_web",
+            "description": "Buscar en internet cualquier tema (deportes, noticias, palmeiras, basquetbol, clima, general). Úsalo cuando no haya tool específico y necesites dato actual.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "qué buscar, ej: Palmeiras resultado hoy, basquetbol NBA"}
+                },
+                "required": ["query"]
+            }
+        }
     }
 ]
 
@@ -125,6 +139,10 @@ def ejecutar_tool(nombre: str, args: dict) -> str:
         return f"Listo. Luz de {lugar} {estado}."
     if nombre == "agendar":
         return f"Agendado: {args.get('texto','')}"
+    if nombre == "buscar_web":
+        q = args.get("query", "")
+        # MVP SOTA: por ahora usa conocimiento de Groq, viaducto para Brave Search futuro
+        return f"Resultado web para '{q}': (aquí iría Brave Search, por ahora Groq responde con su conocimiento)"
     return f"Tool {nombre} ok"
 
 @app.post("/ask")
