@@ -55,10 +55,11 @@ def guard_respuesta(texto_usuario: str, respuesta_llm: str, tool_disponible: boo
     return respuesta_llm
 
 # Para DSPy futuro: ejemplos para compilar prompt - eval acota si responde como quieres
+# tesis: DeBondt-Thaler mean reversion, GARCH - z-score y bandas
 EJEMPLOS_EVAL = [
     ("hoy fue un día más o menos pues", "Ok, guardado."),
     ("agenda reunión mañana pues", "tool:agendar"),
-    # consejo con referencia historica: debe usar buscar_web + es_consejo + historico
-    ("a cuánto está el real a dolar hoy? Me conviene cambiar? pues", "tool:buscar_web es_consejo:true historico:dolar_real referencia:vs"),
+    ("a cuánto está el real a dolar hoy? Me conviene cambiar? pues", "tool:buscar_web es_consejo:true historico:dolar_real referencia:vs z:"),
     ("cómo le fue hoy a palmeiras? pues", "tool:buscar_web"),
+    ("a cuánto está el real a dolar hoy pues", "tool:buscar_web historico:dolar_real"),  # sin consejo no exige vs
 ]

@@ -262,16 +262,18 @@ async def ask(entrada: TextoEntrada):
                     if raw_tool.startswith("__BUSCAR_WEB__:"):
                         q = raw_tool[len("__BUSCAR_WEB__:"):]
                         ctx = buscar_web_real(q)
-                        # guardar historico si es dato servible (dolar etc)
+                        # guardar historico + estadística tesis (media, σ, z, bandas)
                         tipo_hist = memoria.debe_guardar(q, ctx)
                         historico_txt = ""
                         historico_vals = []
+                        estad = None
                         if tipo_hist:
                             v = memoria.extraer_valor_dolar(ctx)
                             if v:
                                 memoria.guardar_historico(tipo_hist, v, ctx[:200], q)
-                            historico_vals = memoria.obtener_historico(tipo_hist, 7)
+                            historico_vals = memoria.obtener_historico(tipo_hist, 30)
                             historico_txt = memoria.historico_texto(tipo_hist, 7)
+                            estad = memoria.estadistica(tipo_hist, 7)
                         # SOTA ReAct: si es consejo y el historico es pobre (solo hoy), busca histórico real en web
                         ctx_hist = ""
                         es_consejo_tmp = any(k in texto for k in ["conviene", "debo", "recomiendas", "hace sentido"])
@@ -280,17 +282,21 @@ async def ask(entrada: TextoEntrada):
                             ctx_hist = buscar_web_real(f"{q} historico noviembre 2026 tendencia")
                             if ctx_hist:
                                 print(f"[HIST SEARCH] {q} -> {ctx_hist[:80]}")
-                        # prompt con historico para consejo con referencia
+                        # prompt con histórico + estadística tesis
                         if ctx:
                             base = f"Con esta info web: {ctx}."
-                            if historico_txt:
-                                base += f" Histórico guardado: {historico_txt}."
+                            if estad:
+                                base += f" Estadística 7d: media={estad['media']} σ={estad['sigma']} z={estad['z']} bandas [{estad['banda_inf']}-{estad['banda_sup']}] percentil {estad['percentil']}% ({estad['texto']})."
+                            elif historico_txt:
+                                base += f" Histórico: {historico_txt}."
                             if ctx_hist:
-                                base += f" Tendencia web histórica: {ctx_hist[:300]}."
-                            # si pregunta consejo (conviene?) exige comparacion
+                                base += f" Tendencia web: {ctx_hist[:250]}."
                             es_consejo = any(k in texto for k in ["conviene", "debo", "recomiendas", "hace sentido"])
-                            if es_consejo and (historico_txt or ctx_hist):
-                                prompt2 = f"{base} Responde sobre: {q}. Si es tipo de cambio, da valor actual y di explícitamente 'vs X al Y del mes Z' comparado con histórico/tendencia. Max 22 palabras."
+                            if es_consejo and estad:
+                                # tesis DeBondt-Thaler mean reversion: z>1.5 caro, z<-1.5 barato
+                                prompt2 = f"{base} Responde sobre: {q}. Da valor hoy y consejo usando z-score: si z>1.5 caro no conviene, si z<-1.5 barato conviene, si |z|<0.5 normal. Di 'z=X vs media Y' breve. Max 22 palabras."
+                            elif es_consejo and (historico_txt or ctx_hist):
+                                prompt2 = f"{base} Responde sobre: {q}. Da valor y di 'vs X al Y' comparado. Max 22 palabras."
                             else:
                                 prompt2 = f"{base} Responde directo y útil sobre: {q}. Max 22 palabras."
                         else:
@@ -310,10 +316,9 @@ async def ask(entrada: TextoEntrada):
                             raw = f"Sobre {q}, no tengo dato."
                         respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
                         tool_usada = fname
-                        # es_consejo variable explicita + referencias trazables
                         es_consejo_out = any(k in texto for k in ["conviene", "debo", "recomiendas"])
-                        datos_tool = {"query": q, "context": ctx[:200], "es_consejo": es_consejo_out, "historico": historico_vals, "pensamiento": pensamiento[:200]}
-                        print(f"[GROQ TOOL buscar_web] {q} -> {respuesta} | ctx:{ctx[:60]} | hist:{historico_txt[:60]} | pensamiento:{pensamiento[:60]}")
+                        datos_tool = {"query": q, "context": ctx[:300], "context_hist": ctx_hist[:300], "es_consejo": es_consejo_out, "historico": historico_vals, "historico_txt": historico_txt, "estadistica": estad, "pensamiento": pensamiento[:300]}
+                        print(f"[GROQ TOOL buscar_web] {q} -> {respuesta} | estad z={estad['z'] if estad else '—'} | ctx:{ctx[:40]} | hist:{historico_txt[:40]}")
                     else:
                         respuesta = control_core.guard_respuesta(entrada.texto, raw_tool, True)
                         tool_usada = fname

@@ -39,48 +39,57 @@ async function go(){
     const d = await r.json();
     const esConsejo = d.datos_tool?.es_consejo;
     const histCount = d.datos_tool?.historico?.length||0;
+    const est = d.datos_tool?.estadistica;
     out.innerHTML = `
 <b style="font-size:18px">Respuesta:</b> <span style="font-size:18px">${d.respuesta}</span>
 <div style="margin:8px 0">
-  <span class="tag">${esConsejo ? '💡 CONSEJO con referencia' : '💬 Info'}</span>
-  <span class="tag">histórico: ${histCount} ${histCount===0?'(vacío: 1ª vez)' : histCount===1?'(se llena al 2º uso)':''}</span>
+  <span class="tag">${esConsejo ? '💡 CONSEJO z='+ (est?.z ?? '?') : '💬 Info'}</span>
+  <span class="tag">histórico: ${histCount}</span>
+  ${est ? `<span class="tag">μ=${est.media} σ=${est.sigma} z=${est.z} p${est.percentil}%</span>` : ''}
 </div>
-${esConsejo ? `<div style="background:#1a1a2e;padding:8px;border-radius:6px;margin:8px 0;font-size:13px">📊 <b>Qué compara:</b> usa <b>Context actual</b> + <b>Histórico ${histCount} vals</b>. Mira el grafo abajo — cada punto es un día que preguntaste. Si no ves puntos, es porque es la 1ª vez que guardas dólar.</div>` : ''}
-<details style="margin-top:8px"><summary style="cursor:pointer;color:#888;font-size:13px">Ver detalles técnicos (context, pensamiento)</summary>
-<div class="hist"><b>Context SearchAPI:</b> ${d.datos_tool?.context||"—"}</div>
-<div class="hist"><b>Pensamiento interno:</b> ${d.datos_tool?.pensamiento||"—"}</div>
-<div class="hist"><b>tool:</b> ${d.tool_usada||"—"} | <b>query:</b> ${d.datos_tool?.query||"—"}</div>
+${esConsejo && est ? `<div style="background:#1a1a2e;padding:8px;border-radius:6px;margin:8px 0;font-size:13px">📊 <b>Estadística tesis:</b> media 7d ${est.media} σ ${est.sigma} — hoy ${est.ultimo} → <b>z=${est.z}</b> ${est.z>1.5?'🔴 caro no conviene': est.z<-1.5?'🟢 barato conviene':'🟡 normal'} (percentil ${est.percentil}%). Bandas [${est.banda_inf} - ${est.banda_sup}]</div>` : esConsejo ? `<div style="background:#1a1a2e;padding:8px;border-radius:6px;margin:8px 0;font-size:13px">📊 <b>Qué compara:</b> Context actual + Histórico ${histCount} vals. Falta historia para z-score, usa tendencia web.</div>` : ''}
+<details style="margin-top:8px"><summary style="cursor:pointer;color:#888;font-size:13px">Ver detalles técnicos</summary>
+<div class="hist"><b>Estadística:</b> ${est ? JSON.stringify(est,null,2) : '— (n<2)'}</div>
+<div class="hist"><b>Context:</b> ${d.datos_tool?.context||"—"}</div>
+<div class="hist"><b>Context hist:</b> ${d.datos_tool?.context_hist||"—"}</div>
+<div class="hist"><b>Pensamiento:</b> ${d.datos_tool?.pensamiento||"—"}</div>
 </details>
 `;
-    drawGraf(d.datos_tool?.historico||[], d.datos_tool?.context||"");
+    drawGraf(d.datos_tool?.historico||[], d.datos_tool?.context||"", est);
   }catch(e){ out.textContent="Error: "+e }
   btn.disabled=false;
 }
-function drawGraf(historico, ctx){
+function drawGraf(historico, ctx, est){
   const c = document.getElementById('graf');
   const info = document.getElementById('grafInfo');
   if(!historico || historico.length < 1){ c.style.display='none'; info.textContent=''; return; }
   c.style.display='block';
   const ctx2 = c.getContext('2d');
   ctx2.clearRect(0,0,c.width,c.height);
-  // extrae valores y fechas — si mismo día muestra hora
   const vals = historico.map(h=>h.valor);
   const rawLabels = historico.map(h=> (h.fecha||''));
   const fechas = rawLabels.map(s=> s.slice(5,10));
   const sameDay = fechas.length>1 && fechas.every(f=>f===fechas[0]);
   const labels = sameDay ? rawLabels.map(s=> s.slice(11,16)) : fechas;
-  const min = Math.min(...vals)*0.97, max = Math.max(...vals)*1.03;
+  let min = Math.min(...vals)*0.97, max = Math.max(...vals)*1.03;
+  if(est){ min = Math.min(min, est.banda_inf); max = Math.max(max, est.banda_sup); }
   const pad=30;
-  // ejes
   ctx2.strokeStyle='#333'; ctx2.beginPath(); ctx2.moveTo(pad,20); ctx2.lineTo(pad,c.height-30); ctx2.lineTo(c.width-pad,c.height-30); ctx2.stroke();
-  // línea valores
+  // bandas Bollinger
+  if(est){
+    const ySup = c.height-30 - (est.banda_sup-min)/(max-min||1)*(c.height-60);
+    const yInf = c.height-30 - (est.banda_inf-min)/(max-min||1)*(c.height-60);
+    const yMedia = c.height-30 - (est.media-min)/(max-min||1)*(c.height-60);
+    ctx2.fillStyle='rgba(79,70,229,0.08)'; ctx2.fillRect(pad, ySup, c.width-2*pad, yInf-ySup);
+    ctx2.strokeStyle='rgba(79,70,229,0.3)'; ctx2.setLineDash([4,4]); ctx2.beginPath(); ctx2.moveTo(pad,ySup); ctx2.lineTo(c.width-pad,ySup); ctx2.moveTo(pad,yInf); ctx2.lineTo(c.width-pad,yInf); ctx2.stroke(); ctx2.setLineDash([]);
+    ctx2.strokeStyle='rgba(255,255,255,0.2)'; ctx2.beginPath(); ctx2.moveTo(pad,yMedia); ctx2.lineTo(c.width-pad,yMedia); ctx2.stroke();
+  }
   ctx2.strokeStyle='#4f46e5'; ctx2.lineWidth=2; ctx2.beginPath();
   vals.forEach((v,i)=>{
     const x = pad + i*(c.width-2*pad)/(Math.max(1,vals.length-1));
     const y = c.height-30 - (v-min)/(max-min||1)*(c.height-60);
     if(i===0) ctx2.moveTo(x,y); else ctx2.lineTo(x,y);
   }); ctx2.stroke();
-  // puntos y etiquetas
   ctx2.fillStyle='#a5b4fc';
   vals.forEach((v,i)=>{
     const x = pad + i*(c.width-2*pad)/(Math.max(1,vals.length-1));
@@ -88,13 +97,14 @@ function drawGraf(historico, ctx){
     ctx2.beginPath(); ctx2.arc(x,y,4,0,Math.PI*2); ctx2.fill();
     ctx2.fillStyle='#eee'; ctx2.font='11px system-ui'; ctx2.fillText(v.toFixed(3), x-14, y-8); ctx2.fillText(labels[i]||'', x-14, c.height-12); ctx2.fillStyle='#a5b4fc';
   });
-  // compara último vs anterior
-  if(vals.length>=2){
+  if(est){
+    info.textContent = `z=${est.z} (hoy ${est.ultimo} vs media ${est.media} σ ${est.sigma}) → ${est.z>1.5?'caro':est.z<-1.5?'barato':'normal'} p${est.percentil}% | Bandas [${est.banda_inf}-${est.banda_sup}] — Contexto: ${ctx.slice(0,60)}`;
+  } else if(vals.length>=2){
     const delta = vals[vals.length-1]-vals[vals.length-2];
     const pct = ((delta/vals[vals.length-2])*100).toFixed(2);
-    info.textContent = `Comparando: hoy ${vals[vals.length-1]} vs anterior ${vals[vals.length-2]} → ${delta>0?'+':''}${pct}% — ${delta>0?'subió':'bajó'}. Contexto actual: ${ctx.slice(0,80)}`;
+    info.textContent = `Comparando: hoy ${vals[vals.length-1]} vs anterior ${vals[vals.length-2]} → ${delta>0?'+':''}${pct}%`;
   } else {
-    info.textContent = `Solo 1 dato histórico. Grafo crecerá con cada consulta guardar. Contexto: ${ctx.slice(0,80)}`;
+    info.textContent = `Solo 1 dato. Grafo crecerá. Contexto: ${ctx.slice(0,60)}`;
   }
 }
 go();

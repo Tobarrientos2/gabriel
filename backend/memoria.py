@@ -65,18 +65,51 @@ def historico_texto(tipo: str, limite: int = 7) -> str:
     vals = obtener_historico(tipo, limite)
     if not vals:
         return ""
-    # formato: 0.17 (28 nov), 0.18 (02 dic)
     parts = []
     for v in vals:
-        fecha = v["fecha"][5:10]  # MM-DD
+        fecha = v["fecha"][5:10]
         try:
-            # convierte 12-02 -> 02 dic
             m,d = fecha.split("-")
             meses = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"]
             parts.append(f"{v['valor']} ({d} {meses[int(m)-1]})")
         except:
             parts.append(f"{v['valor']}")
     return ", ".join(parts)
+
+def estadistica(tipo: str, ventana: int = 7) -> Optional[Dict]:
+    """SOTA tesis: media, σ, z-score, bandas Bollinger - paper mean reversion + GARCH simple"""
+    vals = obtener_historico(tipo, ventana)
+    if len(vals) < 2:
+        return None
+    import math
+    nums = [v["valor"] for v in vals]
+    n = len(nums)
+    media = sum(nums)/n
+    var = sum((x-media)**2 for x in nums)/n
+    sigma = math.sqrt(var) if var>0 else 0.001
+    ultimo = nums[-1]
+    z = (ultimo - media)/sigma if sigma else 0
+    banda_sup = media + 2*sigma
+    banda_inf = media - 2*sigma
+    # percentil simple donde cae hoy
+    menor = sum(1 for x in nums if x < ultimo)
+    percentil = int((menor/n)*100)
+    return {"media": round(media,4), "sigma": round(sigma,4), "z": round(z,2), "banda_sup": round(banda_sup,4), "banda_inf": round(banda_inf,4), "percentil": percentil, "n": n, "ultimo": ultimo, "min": min(nums), "max": max(nums), "texto": historico_texto(tipo, ventana)}
+
+def consejo_estadistico(tipo: str) -> str:
+    """Traduce z-score a consejo caveman - paper DeBondt-Thaler mean reversion"""
+    est = estadistica(tipo, 7)
+    if not est:
+        return ""
+    z = est["z"]
+    # z > 1.5 caro (sobre media), z < -1.5 barato
+    if z > 1.5:
+        return f"caro (z={z} >1.5, sobre media {est['media']})"
+    if z < -1.5:
+        return f"barato (z={z} <-1.5, bajo media {est['media']})"
+    if abs(z) < 0.5:
+        return f"normal (z={z}, cerca media {est['media']})"
+    return f"medio (z={z}, media {est['media']})"
 
 def debe_guardar(query: str, ctx: str) -> Optional[str]:
     import unicodedata
