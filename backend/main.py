@@ -15,6 +15,8 @@ import control as control_core
 import memoria
 
 app = FastAPI(title="Grabriel Cerebro SOTA 2026")
+from fastapi.middleware.cors import CORSMiddleware
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 # Tool definitions para Groq - SOTA: LLM decide, no if "luz" in texto
 TOOLS_DEF = [
