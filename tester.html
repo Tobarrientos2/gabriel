@@ -14,6 +14,7 @@
   .tag{display:inline-block;font-size:12px;padding:2px 6px;border-radius:4px;background:#222;margin-right:6px}
   .hist{font-size:13px;color:#aaa}
   small{color:#888}
+  canvas{background:#0f0f0f;border-radius:8px;margin-top:10px}
 </style>
 <h1>Grabriel Tester <small>sin reloj — texto → cerebro</small></h1>
 <p><small>Es lo mismo que dice el reloj. Termina con <b>pues</b>. Ej: <i>a cuánto está el real a dolar hoy? Me conviene cambiar? pues</i></small></p>
@@ -24,6 +25,8 @@
   <button onclick="document.getElementById('q').value='cuenta un chiste pues';go()">chiste</button>
 </div>
 <div id="out">...</div>
+<canvas id="graf" width="640" height="220" style="display:none"></canvas>
+<div id="grafInfo" class="hist"></div>
 <script>
 const BASE = "https://gabriel-production-70c43aa7.up.railway.app";
 async function go(){
@@ -42,12 +45,51 @@ async function go(){
   <span class="tag">histórico: ${d.datos_tool?.historico?.length||0} vals</span>
 </div>
 <b>Context:</b> ${d.datos_tool?.context||"—"}
-<div class="hist"><b>Histórico:</b> ${JSON.stringify(d.datos_tool?.historico||[],null,2)}</div>
+<div class="hist"><b>Histórico JSON:</b> ${JSON.stringify(d.datos_tool?.historico||[],null,2)}</div>
 <div class="hist"><b>Pensamiento:</b> ${d.datos_tool?.pensamiento||"—"}</div>
 <small>tool query: ${d.datos_tool?.query||"—"}</small>
 `;
+    drawGraf(d.datos_tool?.historico||[], d.datos_tool?.context||"");
   }catch(e){ out.textContent="Error: "+e }
   btn.disabled=false;
+}
+function drawGraf(historico, ctx){
+  const c = document.getElementById('graf');
+  const info = document.getElementById('grafInfo');
+  if(!historico || historico.length < 1){ c.style.display='none'; info.textContent=''; return; }
+  c.style.display='block';
+  const ctx2 = c.getContext('2d');
+  ctx2.clearRect(0,0,c.width,c.height);
+  // extrae valores y fechas
+  const vals = historico.map(h=>h.valor);
+  const labels = historico.map(h=> (h.fecha||'').slice(5,10));
+  const min = Math.min(...vals)*0.97, max = Math.max(...vals)*1.03;
+  const pad=30;
+  // ejes
+  ctx2.strokeStyle='#333'; ctx2.beginPath(); ctx2.moveTo(pad,20); ctx2.lineTo(pad,c.height-30); ctx2.lineTo(c.width-pad,c.height-30); ctx2.stroke();
+  // línea valores
+  ctx2.strokeStyle='#4f46e5'; ctx2.lineWidth=2; ctx2.beginPath();
+  vals.forEach((v,i)=>{
+    const x = pad + i*(c.width-2*pad)/(Math.max(1,vals.length-1));
+    const y = c.height-30 - (v-min)/(max-min||1)*(c.height-60);
+    if(i===0) ctx2.moveTo(x,y); else ctx2.lineTo(x,y);
+  }); ctx2.stroke();
+  // puntos y etiquetas
+  ctx2.fillStyle='#a5b4fc';
+  vals.forEach((v,i)=>{
+    const x = pad + i*(c.width-2*pad)/(Math.max(1,vals.length-1));
+    const y = c.height-30 - (v-min)/(max-min||1)*(c.height-60);
+    ctx2.beginPath(); ctx2.arc(x,y,4,0,Math.PI*2); ctx2.fill();
+    ctx2.fillStyle='#eee'; ctx2.font='11px system-ui'; ctx2.fillText(v.toFixed(3), x-14, y-8); ctx2.fillText(labels[i]||'', x-14, c.height-12); ctx2.fillStyle='#a5b4fc';
+  });
+  // compara último vs anterior
+  if(vals.length>=2){
+    const delta = vals[vals.length-1]-vals[vals.length-2];
+    const pct = ((delta/vals[vals.length-2])*100).toFixed(2);
+    info.textContent = `Comparando: hoy ${vals[vals.length-1]} vs anterior ${vals[vals.length-2]} → ${delta>0?'+':''}${pct}% — ${delta>0?'subió':'bajó'}. Contexto actual: ${ctx.slice(0,80)}`;
+  } else {
+    info.textContent = `Solo 1 dato histórico. Grafo crecerá con cada consulta guardar. Contexto: ${ctx.slice(0,80)}`;
+  }
 }
 go();
 </script>

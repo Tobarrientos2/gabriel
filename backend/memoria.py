@@ -70,7 +70,11 @@ def historico_texto(tipo: str, limite: int = 7) -> str:
 
 def debe_guardar(query: str, ctx: str) -> Optional[str]:
     q = query.lower()
-    if "real" in q and "dolar" in q:
+    if "real" in q and ("dolar" in q or "dollar" in q):
+        v = extraer_valor_dolar(ctx)
+        if v:
+            return "dolar_real"
+    if "dolar" in q or "dollar" in q:
         v = extraer_valor_dolar(ctx)
         if v:
             return "dolar_real"
