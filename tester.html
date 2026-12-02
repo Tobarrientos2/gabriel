@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grabriel Tester — sin reloj</title>
+<style>
+  body{font-family:system-ui;max-width:700px;margin:30px auto;padding:0 16px;background:#0a0a0a;color:#eee}
+  h1{font-size:20px}
+  input,button{font-size:16px;padding:10px;border-radius:8px;border:1px solid #333}
+  input{width:70%;background:#111;color:#eee}
+  button{background:#4f46e5;color:white;border:none;cursor:pointer}
+  button:disabled{opacity:.5}
+  #out{margin-top:16px;padding:12px;background:#111;border-radius:8px;white-space:pre-wrap;word-break:break-word}
+  .tag{display:inline-block;font-size:12px;padding:2px 6px;border-radius:4px;background:#222;margin-right:6px}
+  .hist{font-size:13px;color:#aaa}
+  small{color:#888}
+</style>
+<h1>Grabriel Tester <small>sin reloj — texto → cerebro</small></h1>
+<p><small>Es lo mismo que dice el reloj. Termina con <b>pues</b>. Ej: <i>a cuánto está el real a dolar hoy? Me conviene cambiar? pues</i></small></p>
+<div>
+  <input id="q" placeholder="Escribe aquí y termina con pues..." value="a cuánto está el real a dolar hoy? Me conviene cambiar? pues">
+  <button id="btn" onclick="go()">Probar</button>
+  <button onclick="document.getElementById('q').value='hoy fue un día más o menos pues';go()">hoy</button>
+  <button onclick="document.getElementById('q').value='cuenta un chiste pues';go()">chiste</button>
+</div>
+<div id="out">...</div>
+<script>
+const BASE = "https://gabriel-production-70c43aa7.up.railway.app";
+async function go(){
+  const texto = document.getElementById('q').value;
+  const btn=document.getElementById('btn');
+  const out=document.getElementById('out');
+  btn.disabled=true; out.textContent="Enviando...";
+  try{
+    const r = await fetch(BASE+"/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({texto, sesion_id:"tester-web"})});
+    const d = await r.json();
+    out.innerHTML = `
+<b>Respuesta:</b> ${d.respuesta}
+<div style="margin:8px 0">
+  <span class="tag">tool: ${d.tool_usada||"—"}</span>
+  <span class="tag">es_consejo: ${d.datos_tool?.es_consejo ?? "—"}</span>
+  <span class="tag">histórico: ${d.datos_tool?.historico?.length||0} vals</span>
+</div>
+<b>Context:</b> ${d.datos_tool?.context||"—"}
+<div class="hist"><b>Histórico:</b> ${JSON.stringify(d.datos_tool?.historico||[],null,2)}</div>
+<div class="hist"><b>Pensamiento:</b> ${d.datos_tool?.pensamiento||"—"}</div>
+<small>tool query: ${d.datos_tool?.query||"—"}</small>
+`;
+  }catch(e){ out.textContent="Error: "+e }
+  btn.disabled=false;
+}
+go();
+</script>
