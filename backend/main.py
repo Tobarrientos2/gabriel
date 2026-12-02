@@ -240,7 +240,7 @@ async def ask(entrada: TextoEntrada):
             r = requests.post(
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
-                json={"model": "openai/gpt-oss-20b", "messages": msgs, "tools": TOOLS_DEF, "tool_choice": "auto", "temperature": 0.7, "max_tokens": 200},
+                json={"model": "openai/gpt-oss-20b", "messages": msgs, "tools": TOOLS_DEF, "tool_choice": "auto", "temperature": 0.7, "max_tokens": 500},
                 timeout=12
             )
             if r.status_code == 200:
@@ -266,7 +266,7 @@ async def ask(entrada: TextoEntrada):
                         r2 = requests.post(
                             "https://api.groq.com/openai/v1/chat/completions",
                             headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
-                            json={"model": "openai/gpt-oss-20b", "messages": msgs + [{"role":"user","content": prompt2}], "temperature": 0.7, "max_tokens": 200},
+                            json={"model": "openai/gpt-oss-20b", "messages": msgs + [{"role":"user","content": prompt2}], "temperature": 0.7, "max_tokens": 500},
                             timeout=12
                         )
                         if r2.status_code == 200:
@@ -297,7 +297,7 @@ async def ask(entrada: TextoEntrada):
                             r2 = requests.post(
                                 "https://api.groq.com/openai/v1/chat/completions",
                                 headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
-                                json={"model": "openai/gpt-oss-20b", "messages": [{"role":"system","content":"Eres Grabriel, reloj Tomás. Max 22 palabras, español chileno simple, útil. Si piden chiste, cuenta uno."},{"role":"user","content": fallback_q}], "temperature": 0.8, "max_tokens": 200},
+                                json={"model": "openai/gpt-oss-20b", "messages": [{"role":"system","content":"Eres Grabriel, reloj Tomás. Max 22 palabras, español chileno simple, útil. Si piden chiste, cuenta uno."},{"role":"user","content": fallback_q}], "temperature": 0.8, "max_tokens": 500},
                                 timeout=8
                             )
                             if r2.status_code == 200:
