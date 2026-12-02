@@ -63,9 +63,12 @@ function drawGraf(historico, ctx){
   c.style.display='block';
   const ctx2 = c.getContext('2d');
   ctx2.clearRect(0,0,c.width,c.height);
-  // extrae valores y fechas
+  // extrae valores y fechas — si mismo día muestra hora
   const vals = historico.map(h=>h.valor);
-  const labels = historico.map(h=> (h.fecha||'').slice(5,10));
+  const rawLabels = historico.map(h=> (h.fecha||''));
+  const fechas = rawLabels.map(s=> s.slice(5,10));
+  const sameDay = fechas.length>1 && fechas.every(f=>f===fechas[0]);
+  const labels = sameDay ? rawLabels.map(s=> s.slice(11,16)) : fechas;
   const min = Math.min(...vals)*0.97, max = Math.max(...vals)*1.03;
   const pad=30;
   // ejes
