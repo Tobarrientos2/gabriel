@@ -132,6 +132,37 @@ async def seleccionar_sesion(sesion_id: str = Form(...)):
     guardar_sesiones()
     return {"ok": True, "sesion_id": sesion_actual_id}
 
+def buscar_web_real(query: str) -> str:
+    """SearchAPI.io -> contexto breve para Groq"""
+    api_key = os.environ.get("SEARCHAPI_KEY", "oX69WvjXF9SGuSqs6TPd6AEm")
+    try:
+        r = requests.get("https://www.searchapi.io/api/v1/search", params={"engine":"google","q":query,"api_key": api_key}, timeout=6)
+        if r.status_code != 200:
+            print(f"[SEARCHAPI FAIL] {r.status_code} {r.text[:200]}")
+            return ""
+        d = r.json()
+        parts = []
+        # sports
+        if "sports_results" in d and d["sports_results"]:
+            sr = d["sports_results"]
+            gs = sr.get("game_spotlight",{})
+            if gs:
+                parts.append(f"{gs.get('league','')} {gs.get('date','')} {gs.get('time','')} {' vs '.join([t.get('name','') for t in gs.get('teams',[])])} {gs.get('stadium','')}")
+            # organic sports snippet already covered
+        if "answer_box" in d and d["answer_box"]:
+            ab = d["answer_box"]
+            if isinstance(ab, dict):
+                parts.append(str(ab.get("answer") or ab.get("snippet") or "")[:200])
+        if "organic_results" in d and d["organic_results"]:
+            for o in d["organic_results"][:2]:
+                parts.append(f"{o.get('title','')} - {o.get('snippet','')[:120]}")
+        ctx = " | ".join([p for p in parts if p])[:600]
+        print(f"[SEARCHAPI] {query} -> {ctx[:120]}")
+        return ctx
+    except Exception as e:
+        print(f"[SEARCHAPI ERROR] {e}")
+        return ""
+
 def ejecutar_tool(nombre: str, args: dict) -> str:
     if nombre == "prender_luz":
         lugar = args.get("lugar", "casa")
@@ -141,8 +172,6 @@ def ejecutar_tool(nombre: str, args: dict) -> str:
         return f"Agendado: {args.get('texto','')}"
     if nombre == "buscar_web":
         q = args.get("query", "")
-        # Viaducto honesto: sin Brave Search, Groq responde con conocimiento; no mostrar mock al usuario
-        # El caller debe hacer segundo turno Groq para generar respuesta natural
         return f"__BUSCAR_WEB__:{q}"
     return f"Tool {nombre} ok"
 
@@ -195,29 +224,28 @@ async def ask(entrada: TextoEntrada):
                     except:
                         args = {}
                     raw_tool = ejecutar_tool(fname, args)
-                    # buscar_web viaducto: segundo turno Groq con conocimiento, no mock
+                    # buscar_web con SearchAPI.io real
                     if raw_tool.startswith("__BUSCAR_WEB__:"):
                         q = raw_tool[len("__BUSCAR_WEB__:"):]
-                        # Segundo llamado: Groq responde sobre q con conocimiento, sin tools
-                        msgs2 = msgs + [
-                            {"role": "assistant", "content": f"[llamaste a buscar_web query='{q}']", "tool_calls": [{"id": tc.get("id","call_1"), "type":"function","function":{"name":fname,"arguments": json.dumps(args)}}]},
-                            {"role": "tool", "tool_call_id": tc.get("id","call_1"), "content": f"Info web para '{q}' no disponible, usa tu conocimiento para responder breve."}
-                        ]
-                        # Fallback simple: pedir a Groq que responda directo sobre q
+                        ctx = buscar_web_real(q)
+                        if ctx:
+                            prompt2 = f"Responde breve (max 22 palabras) sobre: {q}. Info web: {ctx}"
+                        else:
+                            prompt2 = f"Responde breve (max 22 palabras) sobre: {q}"
                         r2 = requests.post(
                             "https://api.groq.com/openai/v1/chat/completions",
                             headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
-                            json={"model": "openai/gpt-oss-20b", "messages": msgs + [{"role":"user","content": f"Responde breve (max 22 palabras) sobre: {q}"}], "temperature": 0.7, "max_tokens": 200},
+                            json={"model": "openai/gpt-oss-20b", "messages": msgs + [{"role":"user","content": prompt2}], "temperature": 0.7, "max_tokens": 200},
                             timeout=12
                         )
                         if r2.status_code == 200:
-                            raw = r2.json()["choices"][0]["message"].get("content","").strip() or f"Sobre {q}, no tengo dato fresco pero puedo ayudarte."
+                            raw = r2.json()["choices"][0]["message"].get("content","").strip() or f"Sobre {q}, no tengo dato."
                         else:
-                            raw = f"Sobre {q}, no tengo dato fresco."
+                            raw = f"Sobre {q}, no tengo dato."
                         respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
                         tool_usada = fname
-                        datos_tool = args
-                        print(f"[GROQ TOOL buscar_web] {q} -> {respuesta}")
+                        datos_tool = {"query": q, "context": ctx[:200]}
+                        print(f"[GROQ TOOL buscar_web] {q} -> {respuesta} | ctx:{ctx[:60]}")
                     else:
                         respuesta = control_core.guard_respuesta(entrada.texto, raw_tool, True)
                         tool_usada = fname
