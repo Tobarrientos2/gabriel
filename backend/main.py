@@ -272,15 +272,25 @@ async def ask(entrada: TextoEntrada):
                                 memoria.guardar_historico(tipo_hist, v, ctx[:200], q)
                             historico_vals = memoria.obtener_historico(tipo_hist, 7)
                             historico_txt = memoria.historico_texto(tipo_hist, 7)
+                        # SOTA ReAct: si es consejo y el historico es pobre (solo hoy), busca histórico real en web
+                        ctx_hist = ""
+                        es_consejo_tmp = any(k in texto for k in ["conviene", "debo", "recomiendas", "hace sentido"])
+                        if es_consejo_tmp and tipo_hist and len(historico_vals) < 3:
+                            # segundo search para tendencia histórica
+                            ctx_hist = buscar_web_real(f"{q} historico noviembre 2026 tendencia")
+                            if ctx_hist:
+                                print(f"[HIST SEARCH] {q} -> {ctx_hist[:80]}")
                         # prompt con historico para consejo con referencia
                         if ctx:
                             base = f"Con esta info web: {ctx}."
                             if historico_txt:
-                                base += f" Histórico {tipo_hist}: {historico_txt}."
+                                base += f" Histórico guardado: {historico_txt}."
+                            if ctx_hist:
+                                base += f" Tendencia web histórica: {ctx_hist[:300]}."
                             # si pregunta consejo (conviene?) exige comparacion
                             es_consejo = any(k in texto for k in ["conviene", "debo", "recomiendas", "hace sentido"])
-                            if es_consejo and historico_txt:
-                                prompt2 = f"{base} Responde sobre: {q}. Si es tipo de cambio, da valor y di explícitamente 'vs X al Y del mes Z' comparado con histórico. Max 22 palabras."
+                            if es_consejo and (historico_txt or ctx_hist):
+                                prompt2 = f"{base} Responde sobre: {q}. Si es tipo de cambio, da valor actual y di explícitamente 'vs X al Y del mes Z' comparado con histórico/tendencia. Max 22 palabras."
                             else:
                                 prompt2 = f"{base} Responde directo y útil sobre: {q}. Max 22 palabras."
                         else:
