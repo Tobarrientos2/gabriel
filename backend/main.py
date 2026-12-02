@@ -133,35 +133,66 @@ async def seleccionar_sesion(sesion_id: str = Form(...)):
     return {"ok": True, "sesion_id": sesion_actual_id}
 
 def buscar_web_real(query: str) -> str:
-    """SearchAPI.io -> contexto breve para Groq"""
-    api_key = os.environ.get("SEARCHAPI_KEY", "oX69WvjXF9SGuSqs6TPd6AEm")
-    try:
-        r = requests.get("https://www.searchapi.io/api/v1/search", params={"engine":"google","q":query,"api_key": api_key}, timeout=6)
-        if r.status_code != 200:
-            print(f"[SEARCHAPI FAIL] {r.status_code} {r.text[:200]}")
+    """SearchAPI.io primario + Firecrawl fallback -> contexto breve para Groq"""
+    def searchapi(q: str) -> str:
+        api_key = os.environ.get("SEARCHAPI_KEY", "oX69WvjXF9SGuSqs6TPd6AEm")
+        try:
+            r = requests.get("https://www.searchapi.io/api/v1/search", params={"engine":"google","q":q,"api_key": api_key}, timeout=6)
+            if r.status_code != 200:
+                print(f"[SEARCHAPI FAIL] {r.status_code} {r.text[:200]}")
+                return ""
+            d = r.json()
+            parts = []
+            if "sports_results" in d and d["sports_results"]:
+                sr = d["sports_results"]
+                gs = sr.get("game_spotlight",{})
+                if gs:
+                    parts.append(f"{gs.get('league','')} {gs.get('date','')} {gs.get('time','')} {' vs '.join([t.get('name','') for t in gs.get('teams',[])])} {gs.get('stadium','')}")
+            if "answer_box" in d and d["answer_box"]:
+                ab = d["answer_box"]
+                if isinstance(ab, dict):
+                    parts.append(str(ab.get("answer") or ab.get("snippet") or "")[:200])
+            if "organic_results" in d and d["organic_results"]:
+                for o in d["organic_results"][:2]:
+                    parts.append(f"{o.get('title','')} - {o.get('snippet','')[:120]}")
+            ctx = " | ".join([p for p in parts if p])[:600]
+            if ctx:
+                print(f"[SEARCHAPI] {q} -> {ctx[:120]}")
+            return ctx
+        except Exception as e:
+            print(f"[SEARCHAPI ERROR] {e}")
             return ""
-        d = r.json()
-        parts = []
-        # sports
-        if "sports_results" in d and d["sports_results"]:
-            sr = d["sports_results"]
-            gs = sr.get("game_spotlight",{})
-            if gs:
-                parts.append(f"{gs.get('league','')} {gs.get('date','')} {gs.get('time','')} {' vs '.join([t.get('name','') for t in gs.get('teams',[])])} {gs.get('stadium','')}")
-            # organic sports snippet already covered
-        if "answer_box" in d and d["answer_box"]:
-            ab = d["answer_box"]
-            if isinstance(ab, dict):
-                parts.append(str(ab.get("answer") or ab.get("snippet") or "")[:200])
-        if "organic_results" in d and d["organic_results"]:
-            for o in d["organic_results"][:2]:
-                parts.append(f"{o.get('title','')} - {o.get('snippet','')[:120]}")
-        ctx = " | ".join([p for p in parts if p])[:600]
-        print(f"[SEARCHAPI] {query} -> {ctx[:120]}")
+
+    def firecrawl(q: str) -> str:
+        api_key = os.environ.get("FIRECRAWL_API_KEY", "fc-512596f104264faf8365f9dccd8cdd12")
+        try:
+            r = requests.post("https://api.firecrawl.dev/v2/search", headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}, json={"query": q, "limit": 3}, timeout=8)
+            if r.status_code != 200:
+                print(f"[FIRECRAWL FAIL] {r.status_code} {r.text[:200]}")
+                return ""
+            d = r.json()
+            web = d.get("data",{}).get("web",[]) if isinstance(d.get("data"), dict) else d.get("data",[]) if isinstance(d.get("data"), list) else []
+            # handle both shapes: data.web or data as list
+            if not web and isinstance(d.get("data"), list):
+                web = d["data"]
+            parts = []
+            for w in web[:2]:
+                parts.append(f"{w.get('title','')} - {w.get('description','')[:120]}")
+            ctx = " | ".join(parts)[:600]
+            if ctx:
+                print(f"[FIRECRAWL] {q} -> {ctx[:120]}")
+            return ctx
+        except Exception as e:
+            print(f"[FIRECRAWL ERROR] {e}")
+            return ""
+
+    ctx = searchapi(query)
+    if ctx and len(ctx) > 20:
         return ctx
-    except Exception as e:
-        print(f"[SEARCHAPI ERROR] {e}")
-        return ""
+    # fallback
+    print(f"[SEARCHAPI vacío, probando Firecrawl] {query}")
+    ctx2 = firecrawl(query)
+    return ctx2
 
 def ejecutar_tool(nombre: str, args: dict) -> str:
     if nombre == "prender_luz":
