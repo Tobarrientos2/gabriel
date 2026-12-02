@@ -135,17 +135,18 @@ async def seleccionar_sesion(sesion_id: str = Form(...)):
     guardar_sesiones()
     return {"ok": True, "sesion_id": sesion_actual_id}
 
-def buscar_web_real(query: str) -> str:
-    """SearchAPI.io primario + Firecrawl fallback -> contexto breve para Groq"""
-    def searchapi(q: str) -> str:
+def buscar_web_real(query: str) -> tuple:
+    """SearchAPI.io primario + Firecrawl fallback -> (ctx, fuentes clickeables)"""
+    def searchapi(q: str):
         api_key = os.environ.get("SEARCHAPI_KEY", "oX69WvjXF9SGuSqs6TPd6AEm")
         try:
             r = requests.get("https://www.searchapi.io/api/v1/search", params={"engine":"google","q":q,"api_key": api_key}, timeout=6)
             if r.status_code != 200:
                 print(f"[SEARCHAPI FAIL] {r.status_code} {r.text[:200]}")
-                return ""
+                return "", []
             d = r.json()
             parts = []
+            fuentes = []
             if "sports_results" in d and d["sports_results"]:
                 sr = d["sports_results"]
                 gs = sr.get("game_spotlight",{})
@@ -158,44 +159,45 @@ def buscar_web_real(query: str) -> str:
             if "organic_results" in d and d["organic_results"]:
                 for o in d["organic_results"][:2]:
                     parts.append(f"{o.get('title','')} - {o.get('snippet','')[:120]}")
+                    fuentes.append({"title": o.get('title','')[:60], "url": o.get('link',''), "snippet": o.get('snippet','')[:120]})
             ctx = " | ".join([p for p in parts if p])[:600]
             if ctx:
                 print(f"[SEARCHAPI] {q} -> {ctx[:120]}")
-            return ctx
+            return ctx, fuentes
         except Exception as e:
             print(f"[SEARCHAPI ERROR] {e}")
-            return ""
+            return "", []
 
-    def firecrawl(q: str) -> str:
+    def firecrawl(q: str):
         api_key = os.environ.get("FIRECRAWL_API_KEY", "fc-512596f104264faf8365f9dccd8cdd12")
         try:
             r = requests.post("https://api.firecrawl.dev/v2/search", headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}, json={"query": q, "limit": 3}, timeout=8)
             if r.status_code != 200:
                 print(f"[FIRECRAWL FAIL] {r.status_code} {r.text[:200]}")
-                return ""
+                return "", []
             d = r.json()
             web = d.get("data",{}).get("web",[]) if isinstance(d.get("data"), dict) else d.get("data",[]) if isinstance(d.get("data"), list) else []
-            # handle both shapes: data.web or data as list
             if not web and isinstance(d.get("data"), list):
                 web = d["data"]
             parts = []
+            fuentes = []
             for w in web[:2]:
                 parts.append(f"{w.get('title','')} - {w.get('description','')[:120]}")
+                fuentes.append({"title": w.get('title','')[:60], "url": w.get('url',''), "snippet": w.get('description','')[:120]})
             ctx = " | ".join(parts)[:600]
             if ctx:
                 print(f"[FIRECRAWL] {q} -> {ctx[:120]}")
-            return ctx
+            return ctx, fuentes
         except Exception as e:
             print(f"[FIRECRAWL ERROR] {e}")
-            return ""
+            return "", []
 
-    ctx = searchapi(query)
+    ctx, fuentes = searchapi(query)
     if ctx and len(ctx) > 20:
-        return ctx
-    # fallback
+        return ctx, fuentes
     print(f"[SEARCHAPI vacío, probando Firecrawl] {query}")
-    ctx2 = firecrawl(query)
-    return ctx2
+    ctx2, fuentes2 = firecrawl(query)
+    return ctx2, fuentes2
 
 def ejecutar_tool(nombre: str, args: dict) -> str:
     if nombre == "prender_luz":
@@ -261,7 +263,7 @@ async def ask(entrada: TextoEntrada):
                     # buscar_web con SearchAPI.io real + historico + pensamiento trazable
                     if raw_tool.startswith("__BUSCAR_WEB__:"):
                         q = raw_tool[len("__BUSCAR_WEB__:"):]
-                        ctx = buscar_web_real(q)
+                        ctx, fuentes = buscar_web_real(q)
                         # guardar historico + estadística tesis (media, σ, z, bandas)
                         tipo_hist = memoria.debe_guardar(q, ctx)
                         historico_txt = ""
@@ -276,12 +278,14 @@ async def ask(entrada: TextoEntrada):
                             estad = memoria.estadistica(tipo_hist, 7)
                         # SOTA ReAct: si es consejo y el historico es pobre (solo hoy), busca histórico real en web
                         ctx_hist = ""
+                        fuentes_hist = []
                         es_consejo_tmp = any(k in texto for k in ["conviene", "debo", "recomiendas", "hace sentido"])
                         if es_consejo_tmp and tipo_hist and len(historico_vals) < 3:
-                            # segundo search para tendencia histórica
-                            ctx_hist = buscar_web_real(f"{q} historico noviembre 2026 tendencia")
+                            ctx_hist, fuentes_hist = buscar_web_real(f"{q} historico noviembre 2026 tendencia")
                             if ctx_hist:
                                 print(f"[HIST SEARCH] {q} -> {ctx_hist[:80]}")
+                        else:
+                            ctx_hist, fuentes_hist = "", []
                         # prompt con histórico + estadística tesis
                         if ctx:
                             base = f"Con esta info web: {ctx}."
@@ -317,7 +321,8 @@ async def ask(entrada: TextoEntrada):
                         respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
                         tool_usada = fname
                         es_consejo_out = any(k in texto for k in ["conviene", "debo", "recomiendas"])
-                        datos_tool = {"query": q, "context": ctx[:300], "context_hist": ctx_hist[:300], "es_consejo": es_consejo_out, "historico": historico_vals, "historico_txt": historico_txt, "estadistica": estad, "pensamiento": pensamiento[:300]}
+                        todas_fuentes = fuentes + fuentes_hist
+                        datos_tool = {"query": q, "context": ctx[:300], "context_hist": ctx_hist[:300], "fuentes": todas_fuentes[:3], "es_consejo": es_consejo_out, "historico": historico_vals, "historico_txt": historico_txt, "estadistica": estad, "pensamiento": pensamiento[:300]}
                         print(f"[GROQ TOOL buscar_web] {q} -> {respuesta} | estad z={estad['z'] if estad else '—'} | ctx:{ctx[:40]} | hist:{historico_txt[:40]}")
                     else:
                         respuesta = control_core.guard_respuesta(entrada.texto, raw_tool, True)
