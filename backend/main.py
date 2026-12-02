@@ -260,7 +260,7 @@ async def ask(entrada: TextoEntrada):
                         q = raw_tool[len("__BUSCAR_WEB__:"):]
                         ctx = buscar_web_real(q)
                         if ctx:
-                            prompt2 = f"Responde breve (max 22 palabras) sobre: {q}. Info web: {ctx}"
+                            prompt2 = f"Con esta info web: {ctx}. Responde directo y útil sobre: {q}. Si es tipo de cambio, da el valor y consejo breve si conviene. Max 22 palabras."
                         else:
                             prompt2 = f"Responde breve (max 22 palabras) sobre: {q}"
                         r2 = requests.post(
