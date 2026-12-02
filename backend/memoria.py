@@ -39,12 +39,22 @@ def guardar_historico(tipo: str, valor: float, fuente: str, query: str):
     data = _cargar()
     if tipo not in data:
         data[tipo] = []
+    # dedupe histórico existente por día (colapsa 4x hoy en 1)
+    seen = {}
+    for e in data[tipo]:
+        d = e.get("fecha","")[:10]
+        seen[d] = e
+    data[tipo] = sorted(seen.values(), key=lambda x: x["fecha"])
+    fecha_hoy = time.strftime("%Y-%m-%d", time.gmtime())
     entry = {"fecha": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "valor": valor, "fuente": fuente[:200], "query": query}
-    data[tipo].append(entry)
-    # mantén solo últimos 90 para no saturar archivo
+    if data[tipo] and data[tipo][-1].get("fecha","")[:10] == fecha_hoy:
+        data[tipo][-1] = entry
+        print(f"[HIST UPDATE] {tipo} {valor} (mismo día {fecha_hoy})")
+    else:
+        data[tipo].append(entry)
+        print(f"[HIST SAVE] {tipo} {valor} <- {fuente[:60]}")
     data[tipo] = data[tipo][-90:]
     _guardar(data)
-    print(f"[HIST SAVE] {tipo} {valor} <- {fuente[:60]}")
 
 def obtener_historico(tipo: str, limite: int = 10) -> List[Dict]:
     data = _cargar()
