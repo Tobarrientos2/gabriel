@@ -270,7 +270,7 @@ async def ask(entrada: TextoEntrada):
                         historico_vals = []
                         estad = None
                         if tipo_hist:
-                            v = memoria.extraer_valor_dolar(ctx)
+                            v = memoria.extraer_valor(ctx, tipo_hist)
                             if v:
                                 memoria.guardar_historico(tipo_hist, v, ctx[:200], q)
                             historico_vals = memoria.obtener_historico(tipo_hist, 30)
