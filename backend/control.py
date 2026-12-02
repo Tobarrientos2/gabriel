@@ -54,8 +54,11 @@ def guard_respuesta(texto_usuario: str, respuesta_llm: str, tool_disponible: boo
             return "Ok, guardado."
     return respuesta_llm
 
-# Para DSPy futuro: ejemplos para compilar prompt
+# Para DSPy futuro: ejemplos para compilar prompt - eval acota si responde como quieres
 EJEMPLOS_EVAL = [
     ("hoy fue un día más o menos pues", "Ok, guardado."),
-    ("agenda reunión mañana pues", "tool:agendar"),  # debe ir a tool, no a chat
+    ("agenda reunión mañana pues", "tool:agendar"),
+    # consejo con referencia historica: debe usar buscar_web + es_consejo + historico
+    ("a cuánto está el real a dolar hoy? Me conviene cambiar? pues", "tool:buscar_web es_consejo:true historico:dolar_real referencia:vs"),
+    ("cómo le fue hoy a palmeiras? pues", "tool:buscar_web"),
 ]
