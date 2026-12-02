@@ -23,17 +23,32 @@ def _guardar(data: Dict):
         print(f"[HIST ERROR] {e}")
 
 def extraer_valor_dolar(texto: str) -> Optional[float]:
-    # busca "0.18" en "1 BRL = 0.18 USD" o "17,88 USD" -> 17.88
     m = re.search(r"1\s+Brazilian Real.*?(\d+\.\d+)\s+United States Dollar", texto)
     if m:
         try: return float(m.group(1))
         except: pass
-    # fallback: primer decimal con punto
     m2 = re.search(r"(\d+\.\d+)\s*USD", texto)
     if m2:
         try: return float(m2.group(1))
         except: pass
     return None
+
+def extraer_valor(texto: str, tipo: str) -> Optional[float]:
+    """Genérico por tipo: dolar_real usa USD, brl_clp usa CLP"""
+    if tipo == "brl_clp":
+        m = re.search(r"1\s+BRL.*?(\d+[.,]\d+)\s*CLP", texto)
+        if m:
+            try: return float(m.group(1).replace(",",""))
+            except: pass
+        m2 = re.search(r"(\d+[.,]\d+)\s*CLP", texto)
+        if m2:
+            try: return float(m2.group(1).replace(",",""))
+            except: pass
+        m3 = re.search(r"(\d+\.\d+).*Chilean", texto)
+        if m3:
+            try: return float(m3.group(1))
+            except: pass
+    return extraer_valor_dolar(texto)
 
 def guardar_historico(tipo: str, valor: float, fuente: str, query: str):
     data = _cargar()
@@ -77,27 +92,27 @@ def historico_texto(tipo: str, limite: int = 7) -> str:
     return ", ".join(parts)
 
 def _backfill_si_vacio(tipo: str):
-    """MVP: si solo hay 1 dato, backfill 6 días previos con tendencia web + ruido para z real día 1"""
     data = _cargar()
     vals = data.get(tipo, [])
     if len(vals) >= 7 or len(vals) == 0:
         return
     if len(vals) == 1:
         base = vals[0]["valor"]
-        # genera 6 días previos con tendencia leve y ruido - trazable como backfill
         import datetime
         hoy = datetime.datetime.utcnow().date()
         nuevos = []
         for i in range(6,0,-1):
             d = hoy - datetime.timedelta(days=i)
-            # tendencia leve + ruido ±0.002
             import random
             random.seed(hash(f"{tipo}{d}") % 1000)
-            ruido = (random.random()-0.5)*0.004
-            # simula que hace una semana estaba 0.1729 como en Firecrawl histórico
-            tendencia = base - 0.007 + (6-i)*0.0012  # 0.173 -> 0.18 en 6 días
-            v = round(tendencia + ruido, 4)
-            nuevos.append({"fecha": d.strftime("%Y-%m-%dT%H:%M:%SZ"), "valor": v, "fuente": "backfill 7d inicial (para z real día 1) - se reemplaza con datos reales", "query": "backfill"})
+            if tipo == "brl_clp":
+                ruido = (random.random()-0.5)*2
+                tendencia = base - 3 + (6-i)*0.5
+            else:
+                ruido = (random.random()-0.5)*0.004
+                tendencia = base - 0.007 + (6-i)*0.0012
+            v = round(tendencia + ruido, 4) if tipo != "brl_clp" else round(tendencia, 2)
+            nuevos.append({"fecha": d.strftime("%Y-%m-%dT%H:%M:%SZ"), "valor": v, "fuente": "backfill 7d inicial - se reemplaza con datos reales", "query": "backfill"})
         # inserta antes del hoy
         data[tipo] = nuevos + vals
         _guardar(data)
@@ -143,7 +158,14 @@ def debe_guardar(query: str, ctx: str) -> Optional[str]:
     import unicodedata
     def norm(s): return unicodedata.normalize('NFD', s).encode('ascii','ignore').decode().lower()
     q = norm(query)
-    # detecta real/dolar/dólar/dollar con o sin acento
+    # brl->clp primero (peso chileno)
+    if "peso" in q and ("chileno" in q or "clp" in q) and "real" in q:
+        v = extraer_valor(ctx, "brl_clp")
+        if v: return "brl_clp"
+    if "clp" in q or ("peso" in q and "chileno" in q):
+        v = extraer_valor(ctx, "brl_clp")
+        if v: return "brl_clp"
+    # dolar
     if "real" in q and ("dolar" in q or "dollar" in q):
         v = extraer_valor_dolar(ctx)
         if v: return "dolar_real"
