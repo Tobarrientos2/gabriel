@@ -40,20 +40,20 @@ async function go(){
     const esConsejo = d.datos_tool?.es_consejo;
     const histCount = d.datos_tool?.historico?.length||0;
     const est = d.datos_tool?.estadistica;
+    const fuentes = d.datos_tool?.fuentes||[];
     out.innerHTML = `
 <b style="font-size:18px">Respuesta:</b> <span style="font-size:18px">${d.respuesta}</span>
 <div style="margin:8px 0">
-  <span class="tag">${esConsejo ? '💡 CONSEJO z='+ (est?.z ?? '?') : '💬 Info'}</span>
-  <span class="tag">histórico: ${histCount}</span>
-  ${est ? `<span class="tag">μ=${est.media} σ=${est.sigma} z=${est.z} p${est.percentil}%</span>` : ''}
+  <span class="tag">${esConsejo ? '💡 CONSEJO' + (est ? ' z='+est.z : '') : '💬 Info'}</span>
+  <span class="tag">histórico: ${histCount} días</span>
+  ${est ? `<span class="tag">μ=${est.media} σ=${est.sigma} p${est.percentil}%</span>` : ''}
 </div>
-${esConsejo && est ? `<div style="background:#1a1a2e;padding:8px;border-radius:6px;margin:8px 0;font-size:13px">📊 <b>Estadística tesis:</b> media 7d ${est.media} σ ${est.sigma} — hoy ${est.ultimo} → <b>z=${est.z}</b> ${est.z>1.5?'🔴 caro no conviene': est.z<-1.5?'🟢 barato conviene':'🟡 normal'} (percentil ${est.percentil}%). Bandas [${est.banda_inf} - ${est.banda_sup}]</div>` : esConsejo ? `<div style="background:#1a1a2e;padding:8px;border-radius:6px;margin:8px 0;font-size:13px">📊 <b>Qué compara:</b> Context actual + Histórico ${histCount} vals. Falta historia para z-score, usa tendencia web.</div>` : ''}
-<details style="margin-top:8px"><summary style="cursor:pointer;color:#888;font-size:13px">Ver detalles técnicos</summary>
-<div class="hist"><b>Estadística:</b> ${est ? JSON.stringify(est,null,2) : '— (n<2)'}</div>
-<div class="hist"><b>Fuentes clickeables:</b> ${(d.datos_tool?.fuentes||[]).map(f=>`<a href="${f.url}" target="_blank" style="color:#a5b4fc">${f.title}</a>`).join(' | ')||'—'}</div>
-<div class="hist"><b>Context:</b> ${d.datos_tool?.context||"—"}</div>
-<div class="hist"><b>Context hist:</b> ${d.datos_tool?.context_hist||"—"}</div>
-<div class="hist"><b>Pensamiento (es):</b> ${d.datos_tool?.pensamiento||"—"}</div>
+${esConsejo && est ? `<div style="background:#1a1a2e;padding:8px;border-radius:6px;margin:8px 0;font-size:13px">📊 <b>Análisis:</b> hoy ${est.ultimo} vs media 7d ${est.media} → <b>z=${est.z}</b> ${est.z>1.5?'🔴 caro no conviene': est.z<-1.5?'🟢 barato conviene':'🟡 normal'} (está en el ${est.percentil}% del rango [${est.banda_inf}-${est.banda_sup}])</div>` : esConsejo ? `<div style="background:#1a1a2e;padding:8px;border-radius:6px;margin:8px 0;font-size:13px">📊 Hoy ${d.datos_tool?.historico?.slice(-1)[0]?.valor||'?'} · histórico insuficiente, usando tendencia web</div>` : ''}
+${fuentes.length? `<div style="margin:8px 0;font-size:13px"><b>Fuentes:</b> ${fuentes.map(f=>`<a href="${f.url}" target="_blank" style="color:#a5b4fc">${f.title} ↗</a>`).join(' · ')}</div>` : ''}
+<details style="margin-top:8px"><summary style="cursor:pointer;color:#888;font-size:13px">Ver detalles (context, pensamiento)</summary>
+<div class="hist"><b>Context hoy:</b> ${d.datos_tool?.context||"—"}</div>
+${d.datos_tool?.context_hist? `<div class="hist"><b>Tendencia web:</b> ${d.datos_tool.context_hist}</div>` : ''}
+<div class="hist"><b>Pensamiento:</b> <span style="color:#ccc">${(d.datos_tool?.pensamiento||'—').replace(/^We need to.*?\./,'Analizando media y tendencia para aconsejar.')}</span></div>
 </details>
 `;
     drawGraf(d.datos_tool?.historico||[], d.datos_tool?.context||"", est);

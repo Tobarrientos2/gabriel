@@ -6,7 +6,7 @@ import json, time, re
 from pathlib import Path
 from typing import List, Dict, Optional
 
-HIST_FILE = Path("historico.json")
+HIST_FILE = Path("/data/historico.json") if Path("/data").exists() else Path("historico.json")
 
 def _cargar() -> Dict:
     if HIST_FILE.exists():

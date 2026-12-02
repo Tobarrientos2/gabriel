@@ -72,7 +72,7 @@ TOOLS = {
     "clima": {"description": "Decir clima", "params": ["ciudad"]}
 }
 
-SESSIONS_FILE = Path("sesiones.json")
+SESSIONS_FILE = Path("/data/sesiones.json") if Path("/data").exists() else Path("sesiones.json")
 sesiones = {}
 sesion_actual_id = "default"
 
