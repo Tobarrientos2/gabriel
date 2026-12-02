@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Optional
 import control as control_core
+import memoria
 
 app = FastAPI(title="Grabriel Cerebro SOTA 2026")
 
@@ -255,12 +256,31 @@ async def ask(entrada: TextoEntrada):
                     except:
                         args = {}
                     raw_tool = ejecutar_tool(fname, args)
-                    # buscar_web con SearchAPI.io real
+                    # buscar_web con SearchAPI.io real + historico + pensamiento trazable
                     if raw_tool.startswith("__BUSCAR_WEB__:"):
                         q = raw_tool[len("__BUSCAR_WEB__:"):]
                         ctx = buscar_web_real(q)
+                        # guardar historico si es dato servible (dolar etc)
+                        tipo_hist = memoria.debe_guardar(q, ctx)
+                        historico_txt = ""
+                        historico_vals = []
+                        if tipo_hist:
+                            v = memoria.extraer_valor_dolar(ctx)
+                            if v:
+                                memoria.guardar_historico(tipo_hist, v, ctx[:200], q)
+                            historico_vals = memoria.obtener_historico(tipo_hist, 7)
+                            historico_txt = memoria.historico_texto(tipo_hist, 7)
+                        # prompt con historico para consejo con referencia
                         if ctx:
-                            prompt2 = f"Con esta info web: {ctx}. Responde directo y útil sobre: {q}. Si es tipo de cambio, da el valor y consejo breve si conviene. Max 22 palabras."
+                            base = f"Con esta info web: {ctx}."
+                            if historico_txt:
+                                base += f" Histórico {tipo_hist}: {historico_txt}."
+                            # si pregunta consejo (conviene?) exige comparacion
+                            es_consejo = any(k in texto for k in ["conviene", "debo", "recomiendas", "hace sentido"])
+                            if es_consejo and historico_txt:
+                                prompt2 = f"{base} Responde sobre: {q}. Si es tipo de cambio, da valor y di explícitamente 'vs X al Y del mes Z' comparado con histórico. Max 22 palabras."
+                            else:
+                                prompt2 = f"{base} Responde directo y útil sobre: {q}. Max 22 palabras."
                         else:
                             prompt2 = f"Responde breve (max 22 palabras) sobre: {q}"
                         r2 = requests.post(
@@ -269,14 +289,19 @@ async def ask(entrada: TextoEntrada):
                             json={"model": "openai/gpt-oss-20b", "messages": msgs + [{"role":"user","content": prompt2}], "temperature": 0.7, "max_tokens": 500},
                             timeout=12
                         )
+                        pensamiento = ""
                         if r2.status_code == 200:
-                            raw = r2.json()["choices"][0]["message"].get("content","").strip() or f"Sobre {q}, no tengo dato."
+                            j2 = r2.json()
+                            raw = j2["choices"][0]["message"].get("content","").strip() or f"Sobre {q}, no tengo dato."
+                            pensamiento = j2["choices"][0]["message"].get("reasoning","")[:300] if j2["choices"][0]["message"].get("reasoning") else ""
                         else:
                             raw = f"Sobre {q}, no tengo dato."
                         respuesta = control_core.guard_respuesta(entrada.texto, raw, True)
                         tool_usada = fname
-                        datos_tool = {"query": q, "context": ctx[:200]}
-                        print(f"[GROQ TOOL buscar_web] {q} -> {respuesta} | ctx:{ctx[:60]}")
+                        # es_consejo variable explicita + referencias trazables
+                        es_consejo_out = any(k in texto for k in ["conviene", "debo", "recomiendas"])
+                        datos_tool = {"query": q, "context": ctx[:200], "es_consejo": es_consejo_out, "historico": historico_vals, "pensamiento": pensamiento[:200]}
+                        print(f"[GROQ TOOL buscar_web] {q} -> {respuesta} | ctx:{ctx[:60]} | hist:{historico_txt[:60]} | pensamiento:{pensamiento[:60]}")
                     else:
                         respuesta = control_core.guard_respuesta(entrada.texto, raw_tool, True)
                         tool_usada = fname
