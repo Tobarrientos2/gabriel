@@ -37,17 +37,20 @@ async function go(){
   try{
     const r = await fetch(BASE+"/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({texto, sesion_id:"tester-web"})});
     const d = await r.json();
+    const esConsejo = d.datos_tool?.es_consejo;
+    const histCount = d.datos_tool?.historico?.length||0;
     out.innerHTML = `
-<b>Respuesta:</b> ${d.respuesta}
+<b style="font-size:18px">Respuesta:</b> <span style="font-size:18px">${d.respuesta}</span>
 <div style="margin:8px 0">
-  <span class="tag">tool: ${d.tool_usada||"—"}</span>
-  <span class="tag">es_consejo: ${d.datos_tool?.es_consejo ?? "—"}</span>
-  <span class="tag">histórico: ${d.datos_tool?.historico?.length||0} vals</span>
+  <span class="tag">${esConsejo ? '💡 CONSEJO con referencia' : '💬 Info'}</span>
+  <span class="tag">histórico: ${histCount} ${histCount===0?'(vacío: 1ª vez)' : histCount===1?'(se llena al 2º uso)':''}</span>
 </div>
-<b>Context:</b> ${d.datos_tool?.context||"—"}
-<div class="hist"><b>Histórico JSON:</b> ${JSON.stringify(d.datos_tool?.historico||[],null,2)}</div>
-<div class="hist"><b>Pensamiento:</b> ${d.datos_tool?.pensamiento||"—"}</div>
-<small>tool query: ${d.datos_tool?.query||"—"}</small>
+${esConsejo ? `<div style="background:#1a1a2e;padding:8px;border-radius:6px;margin:8px 0;font-size:13px">📊 <b>Qué compara:</b> usa <b>Context actual</b> + <b>Histórico ${histCount} vals</b>. Mira el grafo abajo — cada punto es un día que preguntaste. Si no ves puntos, es porque es la 1ª vez que guardas dólar.</div>` : ''}
+<details style="margin-top:8px"><summary style="cursor:pointer;color:#888;font-size:13px">Ver detalles técnicos (context, pensamiento)</summary>
+<div class="hist"><b>Context SearchAPI:</b> ${d.datos_tool?.context||"—"}</div>
+<div class="hist"><b>Pensamiento interno:</b> ${d.datos_tool?.pensamiento||"—"}</div>
+<div class="hist"><b>tool:</b> ${d.tool_usada||"—"} | <b>query:</b> ${d.datos_tool?.query||"—"}</div>
+</details>
 `;
     drawGraf(d.datos_tool?.historico||[], d.datos_tool?.context||"");
   }catch(e){ out.textContent="Error: "+e }

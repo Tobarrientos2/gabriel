@@ -69,14 +69,14 @@ def historico_texto(tipo: str, limite: int = 7) -> str:
     return ", ".join(parts)
 
 def debe_guardar(query: str, ctx: str) -> Optional[str]:
-    q = query.lower()
+    import unicodedata
+    def norm(s): return unicodedata.normalize('NFD', s).encode('ascii','ignore').decode().lower()
+    q = norm(query)
+    # detecta real/dolar/dólar/dollar con o sin acento
     if "real" in q and ("dolar" in q or "dollar" in q):
         v = extraer_valor_dolar(ctx)
-        if v:
-            return "dolar_real"
-    if "dolar" in q or "dollar" in q:
+        if v: return "dolar_real"
+    if "dolar" in q or "dollar" in q or "usd" in q or "brl" in q:
         v = extraer_valor_dolar(ctx)
-        if v:
-            return "dolar_real"
-    # futuro: palmeiras, nba, etc.
+        if v: return "dolar_real"
     return None
